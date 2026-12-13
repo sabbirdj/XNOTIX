@@ -1,0 +1,352 @@
+//! What the widget remembers between runs. The control center changes these.
+
+use crate::crypto;
+use crate::win;
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+const CODE_LENGTH: usize = 16;
+/// No 0/O or 1/I, so the code is easy to copy by hand. 32 symbols, 16 long = 80 bits.
+const CODE_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/// Options with a fixed list of choices, in the order the control center shows them. The first is the default.
+macro_rules! choices {
+    ($($name:ident { $first:ident = $first_label:literal $(, $choice:ident = $label:literal)* $(,)? })+) => {$(
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+        pub enum $name { #[default] $first $(, $choice)* }
+
+        impl $name {
+            pub const ALL: &[$name] = &[$name::$first $(, $name::$choice)*];
+            pub const LABELS: &[&str] = &[$first_label $(, $label)*];
+            pub fn index(self) -> usize { self as usize }
+            pub fn from_index(index: usize) -> Self { Self::ALL.get(index).copied().unwrap_or_default() }
+        }
+    )+};
+}
+
+choices! {
+    Place {
+        TopLeft = "Top left", Top = "Top center", TopRight = "Top right",
+        Left = "Middle left", Middle = "Center", Right = "Middle right",
+        BottomLeft = "Bottom left", Bottom = "Bottom center", BottomRight = "Bottom right",
+    }
+    Screen { Main = "Main screen", Pointer = "Where the pointer is", Second = "Second screen", Third = "Third screen" }
+    From { Auto = "Nearest edge", Left = "Left", Right = "Right", Top = "Top", Bottom = "Bottom" }
+    PanelPlace { Free = "Where I drag it", TopLeft = "Left side", TopRight = "Right side" }
+    Animation { Slide = "Slide", Pop = "Pop", Drop = "Drop", Fade = "Fade", Off = "Off" }
+    Theme { Auto = "Same as Windows", Light = "Light", Dark = "Dark" }
+    Glass { Frosted = "Frosted", Clear = "Clear", Tinted = "Tinted", Solid = "Solid" }
+    Grouping { App = "By app", Conversation = "By conversation", Off = "Off" }
+    Preview { Full = "Everything", Sender = "Only who it's from", App = "Only the app" }
+    ClickAction { Widget = "Open the widget", Expand = "Show the whole text", Hide = "Hide the pop-up" }
+    SwipeAction { Hide = "Hide the pop-up", Clear = "Clear on the phone too" }
+    RuleAction {
+        Quiet = "No pop-up", Hide = "Hide completely", Clear = "Clear on the phone",
+        Always = "Pop up, even in quiet time", Sound = "Play the sound",
+    }
+    Hotkey { Off = "Off", CtrlAltN = "Ctrl + Alt + N", CtrlShiftN = "Ctrl + Shift + N", AltN = "Alt + N", CtrlAltSpace = "Ctrl + Alt + Space" }
+}
+
+/// What to do differently for one app.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct AppSettings {
+    pub name: String,
+    pub popups: bool,
+    pub sound: bool,
+    pub hide_text: bool,
+    /// Comes through in quiet time.
+    pub important: bool,
+    /// Doesn't show in the widget at all.
+    pub hidden: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self { name: String::new(), popups: true, sound: true, hide_text: false, important: false, hidden: false }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct Rule {
+    /// Empty means every app.
+    pub app: String,
+    /// Separated by commas. One of them has to be in the notification. Empty matches everything.
+    pub words: String,
+    pub action: RuleAction,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct Settings {
+    /// The pairing code, encrypted so that only this Windows user can read it.
+    pub protected_code: Option<String>,
+    /// A phone has connected before, so the widget doesn't open on the pairing page.
+    pub has_paired: bool,
+    /// Where the phone was last time, to ask it to connect again.
+    pub phone_address: Option<String>,
+
+    // The widget
+    pub left: Option<f64>,
+    pub top: Option<f64>,
+    pub panel_place: PanelPlace,
+    /// Dragging doesn't move the widget.
+    pub lock_position: bool,
+    pub keep_on_top: bool,
+    pub width: f64,
+    /// From this many cards on, they're all in one stack until it's clicked. 0 means never.
+    pub stack_from: u32,
+    /// How cards are stacked once that stack is open. Until 0.5 this was called Grouping.
+    #[serde(rename = "GroupBy")]
+    pub grouping: Grouping,
+    pub show_ongoing: bool,
+    pub text_lines: u32,
+    pub hotkey: Hotkey,
+
+    // Pop-ups
+    pub popups: bool,
+    pub place: Place,
+    pub screen: Screen,
+    pub edge_x: f64,
+    pub edge_y: f64,
+    /// 0 means until they're dismissed.
+    pub seconds: f64,
+    pub most: u32,
+    pub newest_first: bool,
+    pub pause_on_hover: bool,
+    pub over_full_screen: bool,
+    pub preview: Preview,
+    pub click: ClickAction,
+    pub swipe: SwipeAction,
+    pub copy_codes: bool,
+
+    // Animation
+    pub animation: Animation,
+    pub from: From,
+    pub speed: f64,
+    pub bounce: f64,
+
+    // Look
+    pub theme: Theme,
+    pub glass: Glass,
+    pub blur: f64,
+    pub opacity: f64,
+    pub tint: u32,
+    pub tint_strength: f64,
+    pub radius: f64,
+    pub text_size: f64,
+    pub shadow: bool,
+    pub pictures: bool,
+    pub color_emoji: bool,
+
+    // Sound
+    pub sound: bool,
+    pub sound_file: String,
+    pub sound_pause: f64,
+
+    // Quiet time
+    pub do_not_disturb: bool,
+    pub quiet_hours: bool,
+    /// Minutes after midnight.
+    pub quiet_from: u32,
+    pub quiet_to: u32,
+    /// Bit 0 is Sunday.
+    pub quiet_days: u32,
+    pub allowed_people: String,
+    pub allowed_words: String,
+    pub quiet_summary: bool,
+
+    pub history: bool,
+    pub apps: BTreeMap<String, AppSettings>,
+    pub rules: Vec<Rule>,
+
+    // From version 0.4 and earlier.
+    #[serde(skip_serializing)]
+    pub group_by_app: bool,
+    #[serde(skip_serializing)]
+    pub solid_cards: bool,
+
+    #[serde(skip)]
+    pub path: PathBuf,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            protected_code: None,
+            has_paired: false,
+            phone_address: None,
+            left: None,
+            top: None,
+            panel_place: PanelPlace::Free,
+            lock_position: false,
+            keep_on_top: false,
+            width: 356.0,
+            stack_from: 3,
+            grouping: Grouping::App,
+            show_ongoing: true,
+            text_lines: 4,
+            hotkey: Hotkey::Off,
+            popups: true,
+            place: Place::TopLeft,
+            screen: Screen::Main,
+            edge_x: 20.0,
+            edge_y: 12.0,
+            seconds: 6.0,
+            most: 3,
+            newest_first: true,
+            pause_on_hover: true,
+            over_full_screen: false,
+            preview: Preview::Full,
+            click: ClickAction::Widget,
+            swipe: SwipeAction::Hide,
+            copy_codes: true,
+            animation: Animation::Slide,
+            from: From::Auto,
+            speed: 1.0,
+            bounce: 0.35,
+            theme: Theme::Auto,
+            glass: Glass::Frosted,
+            blur: 50.0,
+            opacity: 100.0,
+            tint: 0x0A84FF,
+            tint_strength: 35.0,
+            radius: 22.0,
+            text_size: 100.0,
+            shadow: true,
+            pictures: true,
+            color_emoji: true,
+            sound: false,
+            sound_file: "Windows Notify Messaging.wav".into(),
+            sound_pause: 5.0,
+            do_not_disturb: false,
+            quiet_hours: false,
+            quiet_from: 23 * 60,
+            quiet_to: 7 * 60,
+            quiet_days: 0x7F,
+            allowed_people: String::new(),
+            allowed_words: String::new(),
+            quiet_summary: true,
+            history: true,
+            apps: BTreeMap::new(),
+            rules: Vec::new(),
+            group_by_app: false,
+            solid_cards: false,
+            path: PathBuf::new(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(folder: &Path) -> Self {
+        let path = folder.join("settings.json");
+        // The first run has no file yet. With a damaged one it's better to start fresh than not at all.
+        let mut settings: Settings = std::fs::read(&path).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+        if std::mem::take(&mut settings.group_by_app) {
+            settings.grouping = Grouping::App;
+        }
+        if std::mem::take(&mut settings.solid_cards) {
+            settings.glass = Glass::Solid;
+        }
+        settings.limit();
+        settings.path = path;
+        settings
+    }
+
+    /// Someone can edit the file by hand, so numbers may be anything.
+    fn limit(&mut self) {
+        let d = Settings::default();
+        let fix = |value: &mut f64, least: f64, most: f64, usual: f64| {
+            *value = if value.is_finite() { value.clamp(least, most) } else { usual };
+        };
+        fix(&mut self.width, 300.0, 520.0, d.width);
+        fix(&mut self.edge_x, 0.0, 400.0, d.edge_x);
+        fix(&mut self.edge_y, 0.0, 400.0, d.edge_y);
+        fix(&mut self.seconds, 0.0, 60.0, d.seconds);
+        fix(&mut self.speed, 0.4, 2.5, d.speed);
+        fix(&mut self.bounce, 0.0, 1.0, d.bounce);
+        fix(&mut self.blur, 0.0, 100.0, d.blur);
+        fix(&mut self.opacity, 35.0, 100.0, d.opacity);
+        fix(&mut self.tint_strength, 5.0, 80.0, d.tint_strength);
+        fix(&mut self.radius, 4.0, 34.0, d.radius);
+        fix(&mut self.text_size, 85.0, 150.0, d.text_size);
+        fix(&mut self.sound_pause, 0.0, 120.0, d.sound_pause);
+        self.most = self.most.clamp(1, 6);
+        self.stack_from = if self.stack_from == 0 { 0 } else { self.stack_from.clamp(2, 10) };
+        self.text_lines = self.text_lines.clamp(1, 12);
+        self.quiet_from %= 24 * 60;
+        self.quiet_to %= 24 * 60;
+        // Only a file name, never a path to somewhere else.
+        self.sound_file = Path::new(&self.sound_file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(d.sound_file);
+    }
+
+    pub fn save(&self) {
+        let Some(folder) = self.path.parent() else { return };
+        let _ = std::fs::create_dir_all(folder);
+        // Replaces the file in one step, so a power cut can't leave half of it.
+        let part = self.path.with_extension("part");
+        if let Ok(text) = serde_json::to_vec_pretty(self) {
+            if std::fs::write(&part, text).is_ok() {
+                let _ = std::fs::rename(&part, &self.path);
+            }
+        }
+    }
+
+    /// Everything back to how it was at first, except the pairing and where the widget is.
+    pub fn reset(&mut self) {
+        *self = Self {
+            protected_code: self.protected_code.take(),
+            has_paired: self.has_paired,
+            phone_address: self.phone_address.take(),
+            left: self.left,
+            top: self.top,
+            path: std::mem::take(&mut self.path),
+            ..Self::default()
+        };
+    }
+
+    pub fn app(&self, pkg: &str) -> AppSettings {
+        self.apps.get(pkg).cloned().unwrap_or_default()
+    }
+
+    /// `import_from` is a code file from the connection test, used if there's no code yet.
+    pub fn code(&mut self, import_from: Option<&Path>) -> String {
+        let saved = self.protected_code.as_ref().and_then(|c| BASE64.decode(c).ok()).and_then(|c| crypto::unprotect(&c));
+        if let Some(code) = saved.and_then(|c| String::from_utf8(c).ok()) {
+            return code;
+        }
+        let imported = import_from.and_then(|file| std::fs::read_to_string(file).ok()).map(|text| text.trim().to_owned());
+        match imported {
+            Some(code) if code.len() == CODE_LENGTH && code.bytes().all(|b| CODE_ALPHABET.contains(&b)) => self.keep_code(code),
+            _ => self.new_code(),
+        }
+    }
+
+    pub fn new_code(&mut self) -> String {
+        let mut random = [0; CODE_LENGTH];
+        crypto::random(&mut random);
+        // 32 symbols divide 256 evenly, so each one is as likely as the others.
+        self.keep_code(random.iter().map(|b| CODE_ALPHABET[(b % 32) as usize] as char).collect())
+    }
+
+    fn keep_code(&mut self, code: String) -> String {
+        self.protected_code = crypto::protect(code.as_bytes()).map(|c| BASE64.encode(c));
+        self.save();
+        code
+    }
+}
+
+pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+pub const RUN_NAME: &str = "Phone Notify";
+
+pub fn starts_with_windows() -> bool {
+    win::registry_text(RUN_KEY, RUN_NAME).is_some()
+}
+
+pub fn set_starts_with_windows(on: bool) {
+    let command = std::env::current_exe().ok().filter(|_| on).map(|exe| format!("\"{}\" --hidden", exe.display()));
+    win::set_registry_text(RUN_KEY, RUN_NAME, command.as_deref());
+}

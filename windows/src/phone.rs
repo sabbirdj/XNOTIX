@@ -1,0 +1,610 @@
+//! Waits for the phone to connect and passes on its messages.
+//!
+//! Each side starts with a line "HI [random]". After that every line is
+//! base64(nonce + AES-256-GCM ciphertext + tag). Both random values, the sender and a message number
+//! are authenticated with each line, so nothing can be replayed, reordered or sent back.
+//! PcConnection.kt is the phone side.
+//!
+//! Both can also find each other with single UDP packets. The phone asks the whole network
+//! "FIND [random]", for when this PC got another address. This PC says "HERE [random] [sealed port]",
+//! as an answer or by itself when it starts, so that a sleeping phone connects at once. Only a PC with
+//! the same pairing code can seal it.
+
+use crate::crypto::{self, Key};
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
+use serde::Deserialize;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{IpAddr, Shutdown, TcpListener, TcpStream, UdpSocket};
+use std::os::windows::io::{AsRawSocket, FromRawSocket};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+use windows::Win32::NetworkManagement::IpHelper::*;
+use windows::Win32::Networking::WinSock::*;
+
+pub const DEFAULT_PORT: u16 = 45871;
+const PROTOCOL: &str = "phone-notify-v2";
+const MAX_CONNECTIONS: usize = 8;
+const GREETING_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+/// Big enough for an app icon, small enough that a stranger can't fill the memory.
+const MAX_LINE: usize = 512 * 1024;
+/// Threads only wait and copy, so they don't need the usual 2 MB.
+const STACK: usize = 256 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Status {
+    Waiting,
+    Connected,
+    WrongCode,
+    OldApp,
+    PortInUse,
+}
+
+pub enum Event {
+    Status(Status, String),
+    Message(Box<Message>),
+}
+
+/// Any message from the phone. `kind` says which of the other values are set.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Message {
+    #[serde(rename = "type")]
+    pub kind: String,
+
+    // hello
+    pub device: Option<String>,
+    pub test: bool,
+
+    // sync: every notification that's on the phone when it connects
+    pub keys: Option<Vec<String>>,
+
+    // icon
+    pub png: Option<String>,
+
+    // posted, removed
+    pub key: Option<String>,
+    pub pkg: Option<String>,
+    pub app: Option<String>,
+    pub title: Option<String>,
+    pub text: Option<String>,
+    pub time: i64,
+    pub group: Option<String>,
+    pub summary: bool,
+    pub ongoing: bool,
+    pub clearable: bool,
+
+    /// For a chat: its messages, oldest first. Android puts them all in one notification.
+    pub messages: Option<Vec<ChatMessage>>,
+    /// For a chat: the same for every notification of that conversation.
+    pub thread: Option<String>,
+    /// For a group chat: its name.
+    pub conversation: Option<String>,
+    /// For a chat: a picture of the person or group, as a PNG.
+    pub photo: Option<String>,
+
+    /// The phone made a sound or popped it up, so the PC should too.
+    pub alert: bool,
+    /// The app asked not to alert again when it updates this notification.
+    pub alert_once: bool,
+    /// It was already on the phone when it connected, so it isn't news.
+    pub initial: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ChatMessage {
+    pub sender: String,
+    pub text: String,
+    pub time: i64,
+}
+
+enum Failure {
+    Disconnected,
+    WrongCode,
+    OldApp,
+}
+
+impl From<io::Error> for Failure {
+    fn from(_: io::Error) -> Self {
+        Failure::Disconnected
+    }
+}
+
+struct Current {
+    id: usize,
+    stream: TcpStream,
+    outbox: Sender<String>,
+}
+
+#[derive(Default)]
+struct State {
+    code: String,
+    current: Option<Current>,
+    /// Where the phone was when it last connected.
+    phone: Option<IpAddr>,
+    finder: Option<UdpSocket>,
+}
+
+#[derive(Clone)]
+pub struct Server {
+    port: u16,
+    local_only: bool,
+    state: Arc<Mutex<State>>,
+}
+
+impl Server {
+    pub fn new(port: u16, local_only: bool) -> Self {
+        Self { port, local_only, state: Arc::default() }
+    }
+
+    /// Sets the pairing code. A phone that was connected with another code is dropped.
+    pub fn use_code(&self, code: &str) {
+        let mut state = self.state.lock().unwrap();
+        state.code = code.into();
+        if let Some(current) = &state.current {
+            let _ = current.stream.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// Where the phone was when it last connected.
+    pub fn phone_address(&self) -> Option<String> {
+        self.state.lock().unwrap().phone.map(|p| p.to_string())
+    }
+
+    /// Asks a phone that isn't connected to connect now.
+    pub fn knock(&self, phone: &str) {
+        let state = self.state.lock().unwrap();
+        let Some(finder) = state.finder.as_ref().filter(|_| state.current.is_none()) else { return };
+        let target = if phone.contains(':') { phone.to_owned() } else { format!("{phone}:{DEFAULT_PORT}") };
+        let _ = finder.send_to(here(&state.code, "knock", self.port).as_bytes(), target);
+    }
+
+    /// Answers phones that look for this PC.
+    fn answer_searches(&self) {
+        // Pairing works without this, so a failure only means that nobody can search.
+        let Ok(socket) = UdpSocket::bind((if self.local_only { "127.0.0.1" } else { "0.0.0.0" }, self.port)) else { return };
+        self.state.lock().unwrap().finder = socket.try_clone().ok();
+        let server = self.clone();
+        spawn(move || {
+            let mut packet = [0; 256];
+            loop {
+                // An error can also mean that an earlier answer didn't arrive, so it's no reason to stop.
+                let Ok((length, from)) = socket.recv_from(&mut packet) else {
+                    thread::sleep(Duration::from_millis(200));
+                    continue;
+                };
+                let label = std::str::from_utf8(&packet[..length]).ok().and_then(|p| p.strip_prefix(PROTOCOL)?.strip_prefix(" FIND "));
+                if let Some(label) = label.filter(|l| (16..=64).contains(&l.len()) && BASE64.decode(l).is_ok()) {
+                    let code = server.state.lock().unwrap().code.clone();
+                    let _ = socket.send_to(here(&code, label, server.port).as_bytes(), from);
+                }
+            }
+        });
+    }
+
+    /// Sends a message if the phone is connected.
+    pub fn send(&self, message: serde_json::Value) {
+        if let Some(current) = &self.state.lock().unwrap().current {
+            let _ = current.outbox.send(message.to_string());
+        }
+    }
+
+    /// The address for the phone app, or None when this PC isn't on a network.
+    pub fn address(&self) -> Option<String> {
+        let address = if self.local_only { Some("127.0.0.1".into()) } else { local_address() }?;
+        Some(if self.port == DEFAULT_PORT { address } else { format!("{address}:{}", self.port) })
+    }
+
+    /// What the QR code says. Pairing.kt reads it.
+    pub fn pairing_link(address: &str, code: &str) -> String {
+        format!("phonenotify://pair?pc={}&code={code}", address.replace(':', "%3A"))
+    }
+
+    /// `report` is called on other threads.
+    pub fn start(&self, report: impl Fn(Event) + Send + Sync + 'static) {
+        let server = self.clone();
+        let report: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(report);
+        spawn(move || {
+            let mut complained = false;
+            let listener = loop {
+                match listen(server.port, server.local_only) {
+                    Ok(listener) => break listener,
+                    Err(_) => {
+                        // Another program has the port, such as the old widget. Wait for it to close.
+                        if !complained {
+                            report(Event::Status(Status::PortInUse, String::new()));
+                        }
+                        complained = true;
+                        thread::sleep(Duration::from_secs(3));
+                    }
+                }
+            };
+            if complained {
+                report(Event::Status(Status::Waiting, String::new()));
+            }
+            server.answer_searches();
+            let open = Arc::new(AtomicUsize::new(0));
+            for id in 0.. {
+                // An error means that the caller hung up before it was answered.
+                let Ok((stream, _)) = listener.accept() else { continue };
+                if open.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+                    continue;
+                }
+                open.fetch_add(1, Ordering::SeqCst);
+                let (server, report, open) = (server.clone(), report.clone(), open.clone());
+                spawn(move || {
+                    server.serve(id, stream, &*report);
+                    open.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+    }
+
+    fn is_free(&self) -> bool {
+        self.state.lock().unwrap().current.is_none()
+    }
+
+    fn serve(&self, id: usize, stream: TcpStream, report: &dyn Fn(Event)) {
+        match self.talk(id, &stream, report) {
+            Err(Failure::WrongCode) if self.is_free() => report(Event::Status(Status::WrongCode, String::new())),
+            Err(Failure::OldApp) if self.is_free() => report(Event::Status(Status::OldApp, String::new())),
+            // Otherwise the phone left the network or went to sleep. It connects again by itself.
+            _ => {}
+        }
+        let _ = stream.shutdown(Shutdown::Both);
+        let mut state = self.state.lock().unwrap();
+        if state.current.as_ref().is_some_and(|c| c.id == id) {
+            state.current = None;
+            drop(state);
+            report(Event::Status(Status::Waiting, String::new()));
+        }
+    }
+
+    fn talk(&self, id: usize, stream: &TcpStream, report: &dyn Fn(Event)) -> Result<(), Failure> {
+        stream.set_nodelay(true)?;
+        keep_alive(stream);
+
+        let code = self.state.lock().unwrap().code.clone();
+        let mut lines = Lines { stream: stream.try_clone()?, buffer: vec![], deadline: Some(Instant::now() + GREETING_TIMEOUT) };
+        let (mut reader, mut writer) = greet(&mut lines, stream, &code)?;
+        let hello = match reader.receive(&mut lines) {
+            Err(Failure::WrongCode) => {
+                (&mut &*stream).write_all(b"NO\n")?;
+                return Err(Failure::WrongCode);
+            }
+            other => other?,
+        };
+        if hello.kind != "hello" {
+            return Ok(());
+        }
+        // The name is for the phone's screen, such as "Connected to MY-PC".
+        writer.send(&serde_json::json!({ "type": "welcome", "name": std::env::var("COMPUTERNAME").unwrap_or_default() }).to_string())?;
+        if hello.test {
+            // Pairing works now, so an earlier complaint about the code or the app is out of date.
+            if self.is_free() {
+                report(Event::Status(Status::Waiting, String::new()));
+            }
+            return Ok(());
+        }
+
+        let (outbox, waiting) = mpsc::channel::<String>();
+        let closing = stream.try_clone()?;
+        spawn(move || {
+            for message in waiting {
+                if writer.send(&message).is_err() {
+                    let _ = closing.shutdown(Shutdown::Both);
+                    return;
+                }
+            }
+        });
+
+        // The newest connection wins. The phone opens a new one when it thinks the old one is dead.
+        let current = Current { id, stream: stream.try_clone()?, outbox: outbox.clone() };
+        let previous = {
+            let mut state = self.state.lock().unwrap();
+            if state.code != code {
+                return Ok(()); // The code was changed during the greeting.
+            }
+            state.phone = stream.peer_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback());
+            state.current.replace(current)
+        };
+        if let Some(previous) = previous {
+            let _ = previous.stream.shutdown(Shutdown::Both);
+        }
+        report(Event::Status(Status::Connected, hello.device.unwrap_or_else(|| "your phone".into())));
+
+        // From here on the phone may be silent for hours.
+        lines.deadline = None;
+        lines.stream.set_read_timeout(None)?;
+        loop {
+            let message = reader.receive(&mut lines)?;
+            if self.state.lock().unwrap().current.as_ref().is_none_or(|c| c.id != id) {
+                return Ok(());
+            }
+            if message.kind == "ping" {
+                let _ = outbox.send(r#"{"type":"pong"}"#.into());
+            } else {
+                report(Event::Message(Box::new(message)));
+            }
+        }
+    }
+}
+
+fn spawn(work: impl FnOnce() + Send + 'static) {
+    // If Windows can't start a thread, that connection is dropped and the phone tries again.
+    let _ = thread::Builder::new().stack_size(STACK).spawn(work);
+}
+
+/// Says where this PC is, so that only a phone with the same code believes it.
+fn here(code: &str, label: &str, port: u16) -> String {
+    let sealed = session_key(code).seal(port.to_string().as_bytes(), format!("{PROTOCOL}:here:{label}").as_bytes());
+    format!("{PROTOCOL} HERE {label} {}", BASE64.encode(sealed))
+}
+
+fn session_key(code: &str) -> Key {
+    Key::new(&crypto::sha256(format!("{PROTOCOL}:{code}").as_bytes()))
+}
+
+fn greet(lines: &mut Lines, stream: &TcpStream, code: &str) -> Result<(Reader, Writer), Failure> {
+    let mut random = [0; 16];
+    crypto::random(&mut random);
+    let mine = BASE64.encode(random);
+    // Windows keeps time limits for each copy of a connection, not for the connection.
+    let mut output = stream.try_clone()?;
+    output.set_write_timeout(Some(GREETING_TIMEOUT))?;
+    output.write_all(format!("HI {mine}\n").as_bytes())?;
+
+    let line = lines.next()?;
+    let theirs = line.strip_prefix("HI ").ok_or(Failure::OldApp)?;
+    let session = format!("{mine}:{theirs}");
+    let key = Arc::new(session_key(code));
+    Ok((
+        Reader { key: key.clone(), session: session.clone(), count: 0 },
+        Writer { key, session, count: 0, output },
+    ))
+}
+
+struct Reader {
+    key: Arc<Key>,
+    session: String,
+    count: u64,
+}
+
+impl Reader {
+    fn receive(&mut self, lines: &mut Lines) -> Result<Message, Failure> {
+        let line = lines.next()?;
+        let data = BASE64.decode(line).map_err(|_| Failure::WrongCode)?;
+        let label = format!("{PROTOCOL}:phone:{}:{}", self.session, self.count);
+        self.count += 1;
+        let plain = self.key.open(&data, label.as_bytes()).ok_or(Failure::WrongCode)?;
+        serde_json::from_slice(&plain).map_err(|_| Failure::Disconnected)
+    }
+}
+
+struct Writer {
+    key: Arc<Key>,
+    session: String,
+    count: u64,
+    output: TcpStream,
+}
+
+impl Writer {
+    fn send(&mut self, message: &str) -> io::Result<()> {
+        let label = format!("{PROTOCOL}:pc:{}:{}", self.session, self.count);
+        self.count += 1;
+        let line = BASE64.encode(self.key.seal(message.as_bytes(), label.as_bytes())) + "\n";
+        self.output.write_all(line.as_bytes())
+    }
+}
+
+struct Lines {
+    stream: TcpStream,
+    buffer: Vec<u8>,
+    deadline: Option<Instant>,
+}
+
+impl Lines {
+    fn next(&mut self) -> io::Result<String> {
+        let mut searched = 0;
+        loop {
+            if let Some(end) = self.buffer[searched..].iter().position(|b| *b == b'\n') {
+                let mut line: Vec<u8> = self.buffer.drain(..=searched + end).collect();
+                line.pop();
+                if self.buffer.is_empty() {
+                    self.buffer.shrink_to(8 * 1024); // After a big icon.
+                }
+                return String::from_utf8(line).map_err(|_| ErrorKind::InvalidData.into());
+            }
+            searched = self.buffer.len();
+            if searched >= MAX_LINE {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            if let Some(deadline) = self.deadline {
+                let left = deadline.saturating_duration_since(Instant::now());
+                self.stream.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
+                if left.is_zero() {
+                    return Err(ErrorKind::TimedOut.into());
+                }
+            }
+            let mut part = [0; 8 * 1024];
+            let read = self.stream.read(&mut part)?;
+            if read == 0 {
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+            self.buffer.extend_from_slice(&part[..read]);
+        }
+    }
+}
+
+/// Like TcpListener::bind, but no other program can take over the port.
+fn listen(port: u16, local_only: bool) -> io::Result<TcpListener> {
+    drop(TcpListener::bind("127.0.0.1:0")?); // Starts Windows networking, once per process.
+    unsafe {
+        let socket = WSASocketW(AF_INET.0 as i32, SOCK_STREAM.0, IPPROTO_TCP.0, None, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)
+            .map_err(|_| io::Error::last_os_error())?;
+        let listener = TcpListener::from_raw_socket(socket.0 as _); // Closes it on every way out.
+        let address = SOCKADDR_IN {
+            sin_family: AF_INET,
+            sin_port: port.to_be(),
+            sin_addr: IN_ADDR { S_un: IN_ADDR_0 { S_addr: if local_only { u32::from_ne_bytes([127, 0, 0, 1]) } else { 0 } } },
+            ..Default::default()
+        };
+        let ok = setsockopt(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, Some(&1i32.to_ne_bytes())) == 0
+            && bind(socket, &address as *const _ as *const SOCKADDR, size_of::<SOCKADDR_IN>() as i32) == 0
+            && windows::Win32::Networking::WinSock::listen(socket, 16) == 0;
+        if ok { Ok(listener) } else { Err(io::Error::last_os_error()) }
+    }
+}
+
+/// Notices when the phone has gone without saying so. Patient, because a sleeping phone's Wi-Fi can
+/// take minutes to answer, and the phone checks the connection by itself too.
+fn keep_alive(stream: &TcpStream) {
+    let socket = SOCKET(stream.as_raw_socket() as _);
+    for (level, name, value) in [
+        (SOL_SOCKET, SO_KEEPALIVE, 1i32),
+        (IPPROTO_TCP.0, TCP_KEEPIDLE, 120),
+        (IPPROTO_TCP.0, TCP_KEEPINTVL, 30),
+        (IPPROTO_TCP.0, TCP_KEEPCNT, 12),
+    ] {
+        unsafe { setsockopt(socket, level, name, Some(&value.to_ne_bytes())) };
+    }
+}
+
+/// This PC's address on the network that leads to the router.
+fn local_address() -> Option<String> {
+    unsafe {
+        let mut size = 16 * 1024;
+        for _ in 0..4 {
+            let mut buffer = vec![0u64; size as usize / 8 + 1];
+            let first = buffer.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
+            match GetAdaptersAddresses(AF_INET.0 as u32, GAA_FLAG_INCLUDE_GATEWAYS, None, Some(first), &mut size) {
+                0 => {
+                    let mut adapter = first as *const IP_ADAPTER_ADDRESSES_LH;
+                    while let Some(a) = adapter.as_ref() {
+                        if a.OperStatus.0 == 1 && !a.FirstGatewayAddress.is_null() {
+                            if let Some(address) = a.FirstUnicastAddress.as_ref() {
+                                let address = &*(address.Address.lpSockaddr as *const SOCKADDR_IN);
+                                return Some(std::net::Ipv4Addr::from(address.sin_addr.S_un.S_addr.to_ne_bytes()).to_string());
+                            }
+                        }
+                        adapter = a.Next;
+                    }
+                    return None;
+                }
+                111 => {} // It needs more room, and `size` says how much.
+                _ => return None,
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+
+    struct Phone {
+        stream: TcpStream,
+        input: BufReader<TcpStream>,
+        key: Key,
+        session: String,
+        sent: u64,
+        received: u64,
+    }
+
+    impl Phone {
+        fn call(port: u16, code: &str) -> Self {
+            let stream = (0..50)
+                .find_map(|_| TcpStream::connect(("127.0.0.1", port)).inspect_err(|_| thread::sleep(Duration::from_millis(50))).ok())
+                .expect("nothing listens");
+            let mut input = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            input.read_line(&mut line).unwrap();
+            (&stream).write_all(b"HI dGVzdA==\n").unwrap();
+            let session = format!("{}:dGVzdA==", line.trim().strip_prefix("HI ").unwrap());
+            let key = Key::new(&crypto::sha256(format!("{PROTOCOL}:{code}").as_bytes()));
+            Self { stream, input, key, session, sent: 0, received: 0 }
+        }
+
+        fn send(&mut self, message: &str) {
+            let label = format!("{PROTOCOL}:phone:{}:{}", self.session, self.sent);
+            self.sent += 1;
+            let line = BASE64.encode(self.key.seal(message.as_bytes(), label.as_bytes())) + "\n";
+            (&self.stream).write_all(line.as_bytes()).unwrap();
+        }
+
+        fn receive(&mut self) -> Option<String> {
+            let mut line = String::new();
+            if self.input.read_line(&mut line).ok()? == 0 {
+                return None;
+            }
+            let label = format!("{PROTOCOL}:pc:{}:{}", self.session, self.received);
+            self.received += 1;
+            let plain = self.key.open(&BASE64.decode(line.trim()).ok()?, label.as_bytes())?;
+            String::from_utf8(plain).ok()
+        }
+    }
+
+    fn server(port: u16) -> mpsc::Receiver<Event> {
+        let server = Server::new(port, true);
+        server.use_code("ABCDEFGHJKLMNPQR");
+        let (send, events) = mpsc::channel();
+        server.start(move |event| drop(send.send(event)));
+        events
+    }
+
+    #[test]
+    fn stays_connected_while_the_phone_is_silent() {
+        let events = server(45871 + 101);
+        let mut phone = Phone::call(45871 + 101, "ABCDEFGHJKLMNPQR");
+        phone.send(r#"{"type":"hello","device":"Test"}"#);
+        assert!(phone.receive().unwrap().contains("welcome"));
+        assert!(matches!(events.recv_timeout(Duration::from_secs(2)), Ok(Event::Status(Status::Connected, device)) if device == "Test"));
+        // Longer than the limit for the greeting.
+        assert!(events.recv_timeout(GREETING_TIMEOUT * 5 / 2).is_err(), "the widget hung up");
+        phone.send(r#"{"type":"ping"}"#);
+        assert_eq!(phone.receive().as_deref(), Some(r#"{"type":"pong"}"#));
+    }
+
+    #[test]
+    fn says_where_it_is() {
+        let port = 45871 + 103;
+        let server = Server::new(port, true);
+        server.use_code("ABCDEFGHJKLMNPQR");
+        server.start(|_| ());
+        let key = session_key("ABCDEFGHJKLMNPQR");
+        let phone = UdpSocket::bind("127.0.0.1:0").unwrap();
+        phone.set_read_timeout(Some(Duration::from_millis(400))).unwrap();
+        let opens = |label: &str| {
+            let mut packet = [0; 256];
+            let (length, _) = phone.recv_from(&mut packet).ok()?;
+            let sealed = std::str::from_utf8(&packet[..length]).ok()?.strip_prefix(&format!("{PROTOCOL} HERE {label} "))?.to_owned();
+            key.open(&BASE64.decode(sealed).ok()?, format!("{PROTOCOL}:here:{label}").as_bytes())
+        };
+        let label = BASE64.encode([7; 16]);
+        let answer = (0..10).find_map(|_| {
+            phone.send_to(format!("{PROTOCOL} FIND {label}").as_bytes(), ("127.0.0.1", port)).unwrap();
+            opens(&label)
+        });
+        assert_eq!(answer.as_deref(), Some(port.to_string().as_bytes()));
+        phone.send_to(b"hello?", ("127.0.0.1", port)).unwrap();
+        assert!(opens(&label).is_none(), "it answered nonsense");
+        server.knock(&phone.local_addr().unwrap().to_string());
+        assert_eq!(opens("knock").as_deref(), Some(port.to_string().as_bytes()));
+    }
+
+    #[test]
+    fn hangs_up_on_strangers() {
+        let events = server(45871 + 102);
+        let mut silent = Phone::call(45871 + 102, "ABCDEFGHJKLMNPQR");
+        assert_eq!(silent.receive(), None);
+        let mut wrong = Phone::call(45871 + 102, "ABCDEFGHJKLMNPQS");
+        wrong.send(r#"{"type":"hello","device":"Test"}"#);
+        assert_eq!(wrong.receive(), None);
+        assert!(matches!(events.recv_timeout(Duration::from_secs(2)), Ok(Event::Status(Status::WrongCode, _))));
+    }
+}

@@ -1,0 +1,5 @@
+# The version it was made with. rustup gets it, and the target, by itself.
+[toolchain]
+channel = "1.100.1"
+targets = ["x86_64-pc-windows-gnullvm"]
+profile = "minimal"

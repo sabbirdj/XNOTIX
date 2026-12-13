@@ -1,0 +1,27 @@
+# What the builds make
+/dist/
+/android/build/
+/windows/target/
+/windows/payload/
+
+# Signing keys: whoever has one can make updates in your name
+*.keystore
+*.jks
+*.p12
+*.pfx
+
+# Pairing codes and settings of a test copy
+pairing-code.txt
+import-code.txt
+code.txt
+test-data/
+settings.json
+
+# Editors and systems
+.idea/
+.vscode/
+*.iml
+local.properties
+Thumbs.db
+desktop.ini
+.DS_Store

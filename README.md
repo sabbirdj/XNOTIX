@@ -1,0 +1,284 @@
+<div align="center">
+
+<img src="docs/images/icon.png" width="104" alt="">
+
+# Phone Notify
+
+**Apple-style notifications for Windows: everything from your Android phone, as glass cards with smooth motion.**
+
+![Windows 11](https://img.shields.io/badge/Windows-11-0a78e6)
+![Android 10+](https://img.shields.io/badge/Android-10%2B-23813c)
+![Rust](https://img.shields.io/badge/widget-Rust-b7410e)
+![Kotlin](https://img.shields.io/badge/app-Kotlin-7f52ff)
+![MIT license](https://img.shields.io/badge/license-MIT-5b50c8)
+
+[Download](https://github.com/sabbirdj/Apple-Style-Notification-For-Windows/releases/latest) · [Install](#install) · [How to use it](#how-to-use-it) · [Privacy](#privacy-and-security) · [Build it yourself](#build-it-yourself)
+
+<img src="docs/images/hero.png" alt="The phone app says it's connected. Next to it, the widget: new notifications pop up, then wait in one stack, and a click opens it.">
+
+</div>
+
+Phone Notify has two parts: a small widget for Windows and an app for Android. They talk to each other **directly over your own Wi-Fi**, encrypted. There's no account, no server and no Bluetooth, and nothing goes over the internet.
+
+## See it move
+
+<img src="docs/images/motion.webp" alt="Two notifications pop up, the stack opens, two cards are swiped away, and the messages open.">
+
+## What it does
+
+**On your desktop**
+
+- Shows every notification from your phone, newest first, with the app's icon or the sender's photo.
+- Puts three or more into **one stack**. A click opens it, grouped by app. One more click opens an app.
+- **Swipe left or right to clear** a notification on the PC and on the phone.
+- Shows each chat message as its own card, with the group's name and the sender.
+- Adds a **Copy** button to messages with a one-time code.
+- Keeps music, downloads and calls apart, under **Ongoing**.
+
+**As pop-ups**
+
+- New notifications slide in, wait while you point at them, and leave by themselves.
+- They stay away while you play, present or watch something in full screen.
+- Quiet hours, with people and words that may still come through.
+
+**In the background**
+
+- Uses about 28 MB of memory, and no processor time while nothing moves.
+- **Connects again by itself** after Wi-Fi was gone, the PC slept, or your router gave it another address.
+- Delivers what you missed during a short gap.
+
+<img src="docs/images/widget.png" alt="Three steps: one stack, the stack opened and grouped by app, and one app opened with all of its messages.">
+
+<img src="docs/images/popups.png" alt="Pop-ups from two people, and one with a button that copies a one-time code.">
+
+## Install
+
+You need a PC with Windows 11 and a phone with Android 10 or newer, both in the same network. The PC can also be connected by cable. Windows 10 should work, but nobody has tested it yet.
+
+### 1. On the PC
+
+1. Download [**Phone-Notify-Setup.exe**](https://github.com/sabbirdj/Apple-Style-Notification-For-Windows/releases/latest/download/Phone-Notify-Setup.exe) and open it. Everything else is on the [release page](https://github.com/sabbirdj/Apple-Style-Notification-For-Windows/releases/latest).
+2. Click **Install**. Windows asks once for permission, so that your phone can get through the firewall. Choose **Yes**.
+3. Click **Open Phone Notify**. The widget shows a QR code.
+
+> [!NOTE]
+> Windows may say "Windows protected your PC", because the setup program doesn't have a Windows signature yet. Choose **More info**, then **Run anyway**. If **Smart App Control** is on, Windows may block the program completely. In both cases you can also [build it yourself](#build-it-yourself).
+
+<img src="docs/images/installer.png" alt="The setup program: the first page with its choices, and the last page with the two steps on the phone.">
+
+### 2. On the phone
+
+1. Copy the app to your phone and open it there. **Show file** in the setup program shows you where it is, or download [**Phone-Notify.apk**](https://github.com/sabbirdj/Apple-Style-Notification-For-Windows/releases/latest/download/Phone-Notify.apk) with your phone. Allow installing from that source if Android asks.
+2. Open Phone Notify, tap **Scan QR code** and point the phone at the widget.
+3. Turn on the three steps under **Setup**:
+
+| Step | Why |
+|---|---|
+| **Read notifications** | Without it, the app has nothing to show on your PC. |
+| **Stay connected** | An accessibility service that does nothing else. Android doesn't stop an app while one is on. |
+| **Run while the phone sleeps** | Takes away the battery limit, so notifications arrive with the screen off. |
+
+<img src="docs/images/phone-app.png" alt="The phone app: not paired yet, connected, and connected in dark mode.">
+
+**Android says a setting is restricted?** This happens with apps that aren't from a store. Open the app's info, tap the three dots at the top, choose **Allow restricted settings**, and try again.
+
+**A phone from Samsung, Xiaomi, Oppo or similar?** Allow the app to run in the background in the phone's own battery settings too.
+
+### Check your downloads
+
+The release page shows the SHA-256 of each file. This shows the one of your file, and both must be the same:
+
+```powershell
+Get-FileHash "$HOME\Downloads\Phone-Notify-Setup.exe"
+```
+
+The phone app is signed with the project's own key. Android only installs an update that has the same signature.
+
+### Update and remove
+
+- **Update:** open the newer setup program. Your settings and the pairing stay.
+- **Remove:** in Windows, go to **Settings > Apps > Installed apps** and remove Phone Notify. It asks whether your settings should go too.
+
+## How to use it
+
+| Do this | And this happens |
+|---|---|
+| Click the stack | It opens, grouped by app |
+| Click an app's stack | Its notifications open |
+| Click one notification | It shows its whole text |
+| Swipe a card far left or right | It's cleared on the PC and the phone |
+| Swipe it a little | A **Clear** button appears |
+| Drag a card up or down | The whole widget moves |
+| Right-click a card | Copy it, get a reminder later, or change this app |
+| Point at a pop-up | It waits |
+| Click the icon next to the clock | The widget shows |
+| Right-click that icon | Control center, Do not disturb, Lock position, Pair a phone, Quit |
+
+Everything also works with the keyboard: Tab, Enter, Delete to clear, Esc to close. Everything has a name for screen readers.
+
+## The control center
+
+Open the stack and click the gear, or right-click the icon next to the clock. Every change works at once.
+
+<img src="docs/images/control-center.png" alt="The control center with the pages Glass and look, and Position.">
+
+| Page | What you can change |
+|---|---|
+| **Overview** | See the connection, pair a phone, try a pop-up |
+| **Position** | Nine places for pop-ups, which screen, where the widget is, lock it there, keep it on top, its width |
+| **Glass and look** | Frosted, clear, tinted or solid glass, blur, color, light or dark, corners, text size, color emoji, shadow |
+| **Animation** | Slide, pop, drop, fade or none, where pop-ups come from, speed and bounce |
+| **Pop-ups** | How long they stay, how many at once, how much they show, what a click and a swipe do |
+| **Sound** | Which sound, and how long to wait before the next one |
+| **Quiet time** | Now or at set times, and who or what still comes through |
+| **Apps** | For each app: pop-ups, sound, hidden text, important, or leave it out |
+| **Rules** | Do something special with notifications that contain certain words |
+| **History** | The last 200 notifications, until you quit |
+| **Widget and system** | When things become a stack, start with Windows, a key that shows the widget, reset |
+
+<img src="docs/images/control-center-pages.png" alt="The pages Animation, Pop-ups, Quiet time and Apps.">
+
+## Privacy and security
+
+Notifications are private, so here is exactly what happens with them.
+
+- **They only go from your phone to your PC.** Neither program contacts a server. There are no ads, no statistics and no account.
+- **They're encrypted on the way** with AES-256-GCM. The key comes from a random pairing code with 80 bits, which your PC makes and your phone scans. Recorded messages can't be replayed, changed or put in another order.
+- **They're never saved on the PC.** The history is only kept in memory, and you can turn it off.
+- **The pairing code is saved encrypted** on the PC, so only your Windows account can read it. On the phone it's in the app's own private storage.
+- **The firewall rule is narrow:** one port, for this program, and only for devices in your own network.
+- **The accessibility service can't see anything.** It asks for no events and isn't allowed to read the screen, as [its settings](android/app/src/main/res/xml/stay_connected.xml) show. It's only there so that Android leaves the app running.
+
+Good to know: anyone who has your pairing code and is in your network could pair too. If somebody else may have seen it, choose **Pair a phone** on the PC, then **Get a new code**, and scan it again. The encryption has no forward secrecy, so someone who recorded your network traffic and gets the code later could read it. No outside security experts have checked the program yet.
+
+## Something doesn't work?
+
+| Problem | Try this |
+|---|---|
+| The phone says **Looking for your PC** | Are both in the same network? A guest Wi-Fi often keeps devices apart. |
+| It still doesn't find the PC | Open the setup program again, so it can repair the firewall rule. |
+| **The code doesn't match** | Choose **Pair a phone** on the PC and scan the code again. |
+| It loses the connection when the phone sleeps | Turn on all three steps in the app, and check the phone's own battery settings. |
+| It stopped after **Force stop** | Android turns the accessibility service off then. Turn **Stay connected** on again. |
+| No pop-ups | Is Do not disturb on, or a full-screen app open? |
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph phone [Android phone]
+    A[Any app] -->|notification| B[Phone Notify app]
+  end
+  subgraph pc [Windows PC]
+    C[Phone Notify widget] --> D[Cards and pop-ups]
+  end
+  B <-->|"Your Wi-Fi, encrypted<br>port 45871"| C
+```
+
+- The **phone app** gets every notification from Android and opens a connection to the PC. If the PC has a new address, it asks for it in the network. Only a PC with the same pairing code can give a valid answer.
+- The **widget** waits for the phone, groups what arrives, applies your rules and draws everything. When you clear something, it tells the phone.
+- The **setup program** is one file with both parts inside. It installs for your user only.
+
+The widget uses Windows' own functions directly, without a web view or a UI framework. All motion comes from springs, so it can be interrupted at any time. The [full build guide](docs/full_build.md) describes every part in words: the protocol, all sizes and colors, the rules, the tests, and the mistakes made along the way.
+
+## Build it yourself
+
+You need a Windows PC and these tools. The phone app doesn't need Gradle, because its script calls the Android tools directly.
+
+| For | You need |
+|---|---|
+| The widget | [Rust](https://rustup.rs). The version and the target in [rust-toolchain.toml](windows/rust-toolchain.toml) are installed by themselves. Without Visual Studio, choose the host `x86_64-pc-windows-gnu` when you install it. |
+| The phone app | [Android Studio](https://developer.android.com/studio), with **Android SDK Platform 36** and **Build-Tools 36** from its SDK Manager |
+
+**Get the source code** with [Git](https://git-scm.com), or with **Code > Download ZIP** on GitHub:
+
+```powershell
+git clone https://github.com/sabbirdj/Apple-Style-Notification-For-Windows.git
+```
+
+**Build both** in the project's folder, the phone app first, because it goes into the setup program:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File android\build.ps1
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\build.ps1
+```
+
+Both files are then in the folder `dist`. If Android Studio or its SDK isn't in the usual place, add `-Studio "D:\Android Studio" -Sdk "D:\Sdk"` to the first command.
+
+**Signing.** Without a key, the script makes a test key. Android only installs an update that's signed with the same key as the app before it. If you already have the app from the release page, uninstall it before you install your own build. For an app that you give to others, use your own key, keep a copy of it, and never put it on GitHub. Set its password in `PHONE_NOTIFY_KEY_PASSWORD`, then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File android\build.ps1 -Keystore C:\keys\my.keystore -Alias my-key
+```
+
+**Run the tests** in the folder `windows`:
+
+```powershell
+cargo test
+```
+
+### Try the widget without a phone
+
+[demo-phone.js](tools/demo-phone.js) pretends to be a phone with made-up notifications. It needs [Node.js](https://nodejs.org) 22 or newer. The pictures on this page were made with it. Run this in the folder `windows`, one line after the other:
+
+```powershell
+cargo build --release
+```
+
+```powershell
+Set-Content code.txt ABCDEFGHJKLMNPQR -NoNewline
+```
+
+```powershell
+.\target\x86_64-pc-windows-gnullvm\release\PhoneNotify.exe --local --port 45999 --data test-data --import-code code.txt
+```
+
+```powershell
+node ..\tools\demo-phone.js ABCDEFGHJKLMNPQR
+```
+
+This copy has its own port and settings, so it doesn't touch an installed widget. Type `new` for another notification, `code` for a one-time code and `quit` to end it. To end the widget, right-click its icon next to the clock and choose **Quit**.
+
+## What's in here
+
+```
+android/               the phone app
+  build.ps1            makes dist/Phone-Notify.apk
+  app/src/main/        manifest, Kotlin and resources
+  libs/                ZXing, which reads QR codes
+windows/               the widget and the setup program
+  build.ps1            makes dist/Phone-Notify-Setup.exe
+  src/                 one file for each job
+    phone.rs           the connection to the phone
+    store.rs           which notifications there are, and how they're grouped
+    policy.rs          quiet time, apps and rules
+    card.rs list.rs    the cards and stacks
+    panel.rs popups.rs the widget and the pop-ups
+    control.rs         the control center
+    glass.rs spring.rs the glass and the motion
+    setup.rs install.rs firewall.rs   the setup program
+docs/
+  full_build.md        how everything is made, in words
+  images/              the pictures on this page
+tools/demo-phone.js    a pretend phone for trying things out
+```
+
+## Not there yet
+
+- Answering messages from the PC
+- A Windows signature for the setup program
+- Updates that arrive by themselves
+- More than one phone at a time
+- iPhones, because iOS doesn't let an app read the notifications of other apps
+- Tests on Windows 10, with several screens, and with high contrast
+
+Ideas, problems and pull requests are welcome. Please don't post your pairing code or pictures with real notifications.
+
+## License
+
+Phone Notify is open source under the [MIT license](LICENSE). It uses other open source software, listed with its licenses in the [third-party notices](THIRD-PARTY-NOTICES.md).
+
+The look is inspired by Apple's notifications. This project isn't connected to or approved by Apple, Google or Microsoft. All people, messages and codes in the pictures are made up.

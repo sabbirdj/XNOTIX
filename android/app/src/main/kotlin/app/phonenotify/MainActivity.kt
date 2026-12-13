@@ -1,0 +1,403 @@
+package app.phonenotify
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.text.InputType
+import android.transition.AutoTransition
+import android.transition.TransitionManager
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.io.IOException
+import kotlin.concurrent.thread
+
+/** Shows how the connection is, and the steps to set it up: three permissions and the pairing. */
+class MainActivity : Activity() {
+    private lateinit var page: LinearLayout
+    private lateinit var sign: StatusSign
+    private lateinit var status: TextView
+    private lateinit var statusNote: TextView
+    private lateinit var tryNow: View
+    private lateinit var access: StepRow
+    private lateinit var stayConnected: StepRow
+    private lateinit var battery: StepRow
+    private lateinit var restricted: View
+    private lateinit var pcName: TextView
+    private lateinit var pcAddress: TextView
+    private lateinit var scanFirst: View
+    private lateinit var scanAgain: View
+    private lateinit var fields: View
+    private lateinit var address: EditText
+    private lateinit var code: EditText
+    private lateinit var result: TextView
+    private var hasCamera = false
+    private var shownStatus = ""
+
+    private val appUri get() = Uri.fromParts("package", packageName, null)
+
+    @Suppress("DEPRECATION") // The newer window insets need Android 11, and these work everywhere.
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        page = column().apply {
+            add(label("Phone Notify", 32f, isBold = true).apply {
+                setPadding(dp(4), 0, 0, 0)
+                isAccessibilityHeading = true
+            }, top = 20)
+            add(statusCard(), top = 16)
+            add(heading("Setup"), top = 26)
+            add(setupCard(), top = 8)
+            restricted = restrictedNote()
+            add(restricted, top = 10)
+            add(heading("Your PC"), top = 26)
+            add(pcCard(), top = 8)
+        }
+        Pairing.load(this)?.let(::fill)
+
+        // On a tablet the lines would get too long.
+        val width = minOf(resources.displayMetrics.widthPixels - dp(32), dp(560))
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            addView(page, FrameLayout.LayoutParams(width, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+        }
+        setContentView(
+            FrameLayout(this).apply {
+                addView(scroll)
+                setOnApplyWindowInsetsListener { view, insets ->
+                    // The page ends below the clock and above the keyboard, but goes on behind the navigation bar.
+                    val bottom = insets.systemWindowInsetBottom
+                    val keyboard = if (bottom > dp(120)) bottom else 0
+                    view.setPadding(0, insets.systemWindowInsetTop, 0, keyboard)
+                    scroll.setPadding(0, 0, 0, bottom - keyboard + dp(28))
+                    insets
+                }
+            },
+        )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PhoneNotificationService.ensureRunning(this)
+        LinkStatus.onChange = ::refresh
+        refresh()
+    }
+
+    override fun onPause() {
+        LinkStatus.onChange = null
+        super.onPause()
+    }
+
+    // The parts of the page
+
+    private fun statusCard() = card().apply {
+        setPadding(dp(20), dp(6), dp(20), dp(22))
+        sign = StatusSign(context)
+        addView(sign, LinearLayout.LayoutParams(MATCH_PARENT, dp(136)))
+        status = label("", 22f, isBold = true).apply {
+            gravity = Gravity.CENTER
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        add(status)
+        statusNote = label("", 15f, R.color.text_secondary).apply { gravity = Gravity.CENTER }
+        add(statusNote, top = 4)
+        tryNow = button("Try now", isMain = false) {
+            statusNote.text = "Trying…"
+            PhoneNotificationService.reconnect()
+            statusNote.postDelayed(::refresh, 3000)
+        }
+        add(tryNow, top = 16, width = WRAP_CONTENT, gravity = Gravity.CENTER_HORIZONTAL)
+    }
+
+    @SuppressLint("BatteryLife") // Passing on notifications while the phone sleeps is the whole point.
+    private fun setupCard() = card().apply {
+        access = StepRow(context, R.drawable.ic_bell, RED, "Read notifications") {
+            open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        stayConnected = StepRow(context, R.drawable.ic_link, PURPLE, "Stay connected") { openAccessibility() }
+        battery = StepRow(context, R.drawable.ic_battery, GREEN, "Run while the phone sleeps") {
+            open(
+                if (isUnlimited()) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
+            )
+        }
+        add(access)
+        addLine()
+        add(stayConnected)
+        addLine()
+        add(battery)
+    }
+
+    private fun restrictedNote() = column().apply {
+        setPadding(dp(16), 0, dp(16), 0)
+        add(
+            label(
+                "Does Android say that a setting is restricted? Open the app's info, tap the three dots at the top " +
+                    "and choose Allow restricted settings. Then try again.",
+                13f, R.color.text_secondary,
+            ),
+        )
+        val info = textButton("Open app info") { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri)) }
+        add(info, width = WRAP_CONTENT)
+        (info.layoutParams as LinearLayout.LayoutParams).marginStart = -dp(8) // Lines its words up with the text.
+    }
+
+    private fun pcCard() = card().apply {
+        setPadding(dp(16), dp(16), dp(16), dp(8))
+        val line = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(badge(R.drawable.ic_pc, BLUE))
+            pcName = label("", 16f)
+            pcAddress = label("", 13f, R.color.text_secondary)
+            addView(column().apply {
+                add(pcName)
+                add(pcAddress, top = 1)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
+        }
+        add(line)
+        result = label("", 14f).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        add(result, top = 14)
+        hasCamera = packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+        if (hasCamera) {
+            scanFirst = button("Scan QR code", isMain = true, icon = R.drawable.ic_scan, onClick = ::scan)
+            scanAgain = button("Pair with another PC", isMain = false, icon = R.drawable.ic_scan, onClick = ::scan)
+            add(scanFirst, top = 16)
+            add(scanAgain, top = 16)
+        }
+        add(textButton("Enter the code by hand") {
+            animateChanges()
+            fields.visibility = if (fields.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }, top = 4, width = WRAP_CONTENT, gravity = Gravity.CENTER_HORIZONTAL)
+        fields = column().apply {
+            visibility = View.GONE
+            setPadding(0, 0, 0, dp(8))
+            address = addField("PC address", "Such as 192.168.1.20")
+            code = addField("Pairing code", "${Pairing.CODE_LENGTH} letters and numbers")
+            add(button("Save and connect", isMain = false, onClick = ::saveAndTest), top = 16)
+        }
+        add(fields)
+    }
+
+    private fun LinearLayout.addLine() {
+        addView(
+            View(context).apply { setBackgroundColor(getColor(R.color.line)) },
+            LinearLayout.LayoutParams(MATCH_PARENT, 1).apply { marginStart = dp(62) },
+        )
+    }
+
+    private fun textButton(text: String, onClick: () -> Unit) = label(text, 15f, R.color.accent, isBold = true).apply {
+        gravity = Gravity.CENTER
+        minimumHeight = dp(48)
+        setPadding(dp(8), dp(10), dp(8), dp(10))
+        pressable(null, dp(12))
+        setOnClickListener { onClick() }
+        actsAsButton()
+    }
+
+    private fun LinearLayout.addField(name: String, example: String): EditText {
+        val field = EditText(context).apply {
+            id = View.generateViewId()
+            hint = example
+            textSize = 16f
+            setTextColor(getColor(R.color.text))
+            setHintTextColor(getColor(R.color.text_secondary))
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            background = rounded(getColor(R.color.control), dp(12))
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+        }
+        add(label(name, 13f, R.color.text_secondary).apply { labelFor = field.id }, top = 10)
+        add(field, top = 4)
+        return field
+    }
+
+    // What they show
+
+    private fun refresh() {
+        val pairing = Pairing.load(this)
+        val state = LinkStatus.state
+        val hasAccess = PhoneNotificationService.hasAccess(this)
+        val staysConnected = isServiceOn()
+        val isUnlimited = isUnlimited()
+        val pc = LinkStatus.pcName.ifEmpty { "your PC" }
+
+        access.show(hasAccess, if (hasAccess) "New notifications go to your PC" else "Needed to show them on your PC")
+        stayConnected.show(
+            staysConnected,
+            if (staysConnected) "Android leaves the connection alone" else "An accessibility service keeps the app running",
+        )
+        battery.show(isUnlimited, if (isUnlimited) "No battery limit" else "Android may pause the app when the screen is off")
+        restricted.visibility = if (hasAccess && staysConnected) View.GONE else View.VISIBLE
+
+        pcName.text = LinkStatus.pcName.ifEmpty { if (pairing == null) "No PC yet" else "Your PC" }
+        pcAddress.text = pairing?.address ?: "On your PC, right-click the Phone Notify icon next to the clock and choose Pair a phone."
+
+        val isConnected = pairing != null && hasAccess && state == LinkStatus.State.CONNECTED
+        when {
+            pairing == null -> show(R.drawable.ic_pc, BLUE, "Pair with your PC", "Scan the QR code that your PC shows.")
+            !hasAccess -> show(R.drawable.ic_bell, ORANGE, "One step left", "Turn on Read notifications below.")
+            isConnected -> show(R.drawable.ic_check, GREEN, "Connected", "Your notifications show on $pc.")
+            state == LinkStatus.State.NO_WIFI ->
+                show(R.drawable.ic_wifi_off, ORANGE, "Not on Wi-Fi", "Your phone connects by itself when Wi-Fi is back.")
+            state == LinkStatus.State.WRONG_CODE ->
+                show(R.drawable.ic_warning, ORANGE, "The code doesn't match", "Scan the QR code on your PC again.")
+            else -> show(
+                R.drawable.ic_search, BLUE, "Looking for your PC",
+                "Connects by itself when the PC is on and on the same network.", spreads = true,
+            )
+        }
+        status.setTextColor(getColor(if (isConnected) R.color.good else R.color.text))
+        if (hasCamera) {
+            val needsCode = pairing == null || state == LinkStatus.State.WRONG_CODE
+            scanFirst.visibility = if (needsCode) View.VISIBLE else View.GONE
+            scanAgain.visibility = if (needsCode) View.GONE else View.VISIBLE
+        }
+        if (isConnected) result.visibility = View.GONE // The top of the page says it now.
+        tryNow.visibility = if (pairing != null && hasAccess && !isConnected) View.VISIBLE else View.GONE
+    }
+
+    private fun show(icon: Int, color: Int, title: String, text: String, spreads: Boolean = false) {
+        statusNote.text = text
+        if (title == shownStatus) return // Otherwise the rings would start over.
+        if (shownStatus.isNotEmpty()) animateChanges()
+        shownStatus = title
+        status.text = title
+        sign.show(icon, color, spreads)
+    }
+
+    private fun fill(pairing: Pairing) {
+        address.setText(pairing.address)
+        code.setText(pairing.code.chunked(4).joinToString("-"))
+    }
+
+    private fun say(text: String) {
+        animateChanges()
+        result.text = text
+        result.visibility = View.VISIBLE
+    }
+
+    private fun animateChanges() = TransitionManager.beginDelayedTransition(page, AutoTransition().setDuration(220))
+
+    // Permissions
+
+    private fun isUnlimited() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    private fun isServiceOn(): Boolean {
+        val own = ComponentName(this, StayConnectedService::class.java)
+        val on = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        return on.split(':').any { ComponentName.unflattenFromString(it) == own }
+    }
+
+    private fun openAccessibility() {
+        val settings = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        if (isServiceOn()) return open(settings)
+        // Android's own warning is the same for every service, so say what this one really does first.
+        AlertDialog.Builder(this)
+            .setTitle("Stay connected")
+            .setMessage(
+                "Android doesn't stop an app while its accessibility service is on. Phone Notify uses it only for that.\n\n" +
+                    "Android will warn that the service can control your phone. This one can't read your screen, " +
+                    "see what you type or tap for you.\n\n" +
+                    "On the next screen, open \"${getString(R.string.stay_connected)}\" and turn it on. " +
+                    "Samsung phones list it under Installed apps.",
+            )
+            .setPositiveButton("Continue") { _, _ -> open(settings) }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    private fun open(settings: Intent) {
+        try {
+            startActivity(settings)
+        } catch (e: ActivityNotFoundException) {
+            // A few phones leave out single settings pages.
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<String>, results: IntArray) {
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            scan()
+        } else {
+            say("To scan, allow the camera for Phone Notify in its app info. You can also enter the code by hand.")
+        }
+    }
+
+    // Pairing
+
+    private fun scan() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startActivityForResult(Intent(this, ScanActivity::class.java), 0)
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 0)
+        }
+    }
+
+    override fun onActivityResult(request: Int, resultCode: Int, data: Intent?) {
+        val link = data?.getStringExtra(ScanActivity.EXTRA_LINK) ?: return
+        fill(Pairing.fromLink(link) ?: return)
+        saveAndTest()
+    }
+
+    private fun saveAndTest() {
+        val pairing = Pairing(address.text.toString().trim(), Pairing.normalizeCode(code.text.toString()))
+        if (pairing.address.isEmpty()) return say("Enter the PC address shown on your PC.")
+        if (pairing.code.length != Pairing.CODE_LENGTH) {
+            return say("The pairing code has ${Pairing.CODE_LENGTH} letters and numbers. Check it and try again.")
+        }
+        pairing.save(this)
+        say("Connecting…")
+        thread {
+            var isPaired = false
+            val message = try {
+                PcConnection.open(applicationContext, pairing, test = true).close()
+                isPaired = true
+                if (PhoneNotificationService.hasAccess(this)) {
+                    "Paired. Your notifications now show on your PC."
+                } else {
+                    "Paired. Turn on Read notifications above to see them on your PC."
+                }
+            } catch (e: NoWifiException) {
+                "Connect your phone to Wi-Fi, then try again."
+            } catch (e: WrongCodeException) {
+                "The PC refused the pairing code. Check it and try again."
+            } catch (e: IOException) {
+                "Couldn't reach the PC. Check the address, that both are on the same network, and that " +
+                    "Windows Firewall allows Phone Notify."
+            }
+            runOnUiThread {
+                say(message)
+                if (isPaired) fields.visibility = View.GONE
+                refresh()
+                PhoneNotificationService.reconnect()
+            }
+        }
+    }
+
+    private companion object {
+        const val BLUE = 0xFF0A6ED1.toInt()
+        const val GREEN = 0xFF23813C.toInt()
+        const val ORANGE = 0xFFC85A00.toInt()
+        const val PURPLE = 0xFF5856D6.toInt()
+        const val RED = 0xFFD0342C.toInt()
+    }
+}
