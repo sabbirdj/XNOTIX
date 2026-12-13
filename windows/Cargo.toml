@@ -1,6 +1,6 @@
 [package]
 name = "phone-notify"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "Shows your Android phone's notifications on the Windows desktop"
 license = "MIT"

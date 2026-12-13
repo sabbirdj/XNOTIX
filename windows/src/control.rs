@@ -89,7 +89,8 @@ pub enum Kind {
     Places(usize),
     Colors(Color),
     Days(u32),
-    Field(String),
+    /// What it says, and how many letters fit.
+    Field(String, usize),
     Buttons(Vec<(String, Act)>),
     /// Opens something. The text is shown before the arrow.
     Link(String, Act),
@@ -125,6 +126,15 @@ impl Row {
     fn changes(self, change: impl Fn(&mut Settings, &Value) + 'static) -> Self {
         Self { change: Some(Rc::new(change)), ..self }
     }
+
+    /// For text fields: changes with every letter.
+    fn types(self, change: impl Fn(&mut Settings, String) + 'static) -> Self {
+        self.changes(move |s, v| {
+            if let Value::Text(content) = v {
+                change(s, content.clone())
+            }
+        })
+    }
 }
 
 fn heading(label: &str) -> Row {
@@ -156,12 +166,13 @@ fn menu(label: &str, options: Vec<String>, selected: usize, change: impl Fn(&mut
 }
 
 fn field(label: &str, content: &str, example: &str, change: impl Fn(&mut Settings, String) + 'static) -> Row {
-    let row = Row::new(label, Kind::Field(content.into())).note(format!("Separate them with commas, such as: {example}"));
-    row.changes(move |s, v| {
-        if let Value::Text(content) = v {
-            change(s, content.clone())
-        }
-    })
+    Row::new(label, Kind::Field(content.into(), 500)).note(format!("Separate them with commas, such as: {example}")).types(change)
+}
+
+/// What the phone is called here. It can only have a name once it has connected.
+fn phone_name(s: &Settings) -> Option<Row> {
+    let row = Row::new("Name", Kind::Field(s.phone_name().into(), PHONE_NAME_LENGTH));
+    (!s.phone.is_empty()).then(|| row.note(format!("Leave it empty for its own name, {}.", s.phone)).types(|s, name| s.rename_phone(&name)))
 }
 
 fn buttons(list: &[(&str, Act)]) -> Row {
@@ -207,21 +218,25 @@ const STACK_FROM: [u32; 6] = [2, 3, 4, 5, 10, 0];
 
 pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<Row> {
     match page {
-        Page::Overview => vec![
-            Row::new(facts.status.clone(), Kind::Status(facts.status_color)).note(match (facts.is_quiet, s.popups) {
-                (true, _) => "Quiet time is on, so nothing pops up.",
-                (_, false) => "Pop-ups are turned off.",
-                _ => "New notifications pop up on this PC.",
-            }),
-            switch("Pop-ups", s.popups, |s, on| s.popups = on),
-            switch("Do not disturb", s.do_not_disturb, |s, on| s.do_not_disturb = on).note("Nothing pops up until you turn this off."),
-            switch("Sound", s.sound, |s, on| s.sound = on),
-            heading("Try it"),
-            buttons(&[("Show a test pop-up", Act::Preview), ("Show three", Act::PreviewMany)]),
-            heading("Phone"),
-            buttons(&[("Pair a phone", Act::Pair), ("Show the widget", Act::ShowWidget)]),
-            note(&facts.memory),
-        ],
+        Page::Overview => {
+            let mut rows = vec![
+                Row::new(facts.status.clone(), Kind::Status(facts.status_color)).note(match (facts.is_quiet, s.popups) {
+                    (true, _) => "Quiet time is on, so nothing pops up.",
+                    (_, false) => "Pop-ups are turned off.",
+                    _ => "New notifications pop up on this PC.",
+                }),
+                switch("Pop-ups", s.popups, |s, on| s.popups = on),
+                switch("Do not disturb", s.do_not_disturb, |s, on| s.do_not_disturb = on).note("Nothing pops up until you turn this off."),
+                switch("Sound", s.sound, |s, on| s.sound = on),
+                heading("Try it"),
+                buttons(&[("Show a test pop-up", Act::Preview), ("Show three", Act::PreviewMany)]),
+                heading("Phone"),
+            ];
+            rows.extend(phone_name(s));
+            rows.push(buttons(&[("Pair a phone", Act::Pair), ("Show the widget", Act::ShowWidget)]));
+            rows.push(note(&facts.memory));
+            rows
+        }
         Page::Position => {
             let screens: Vec<String> = Screen::LABELS.iter().take(1 + facts.screens.max(1)).map(|l| l.to_string()).collect();
             let mut rows = vec![
@@ -477,7 +492,7 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
                 menu("Key to show or hide the widget", labels(Hotkey::LABELS), s.hotkey.index(), |s, i| s.hotkey = Hotkey::from_index(i)),
                 heading("Start over"),
                 buttons(&[("Reset all settings", Act::Reset), ("Quit Phone Notify", Act::Quit)]),
-                note("Resetting keeps your phone paired."),
+                note("Resetting keeps your phone paired, and its name."),
             ]
         }
     }
@@ -539,7 +554,7 @@ impl Control {
 
     /// Takes over the rows. Text fields stay, because the user may be typing in one.
     pub fn set_rows(&mut self, rows: Vec<Row>) {
-        let fields = |rows: &[Row]| rows.iter().enumerate().filter(|(_, r)| matches!(r.kind, Kind::Field(_))).map(|(i, _)| i).collect::<Vec<_>>();
+        let fields = |rows: &[Row]| rows.iter().enumerate().filter(|(_, r)| matches!(r.kind, Kind::Field(..))).map(|(i, _)| i).collect::<Vec<_>>();
         if fields(&rows) != fields(&self.rows) {
             self.drop_edits();
         }
@@ -590,7 +605,7 @@ impl Control {
                     };
                     let reserved = match kind {
                         Kind::Switch(_) => 60.0,
-                        Kind::Slider { .. } | Kind::Menu { .. } | Kind::Field(_) => 250.0,
+                        Kind::Slider { .. } | Kind::Menu { .. } | Kind::Field(..) => 250.0,
                         Kind::Choice { .. } if !is_wide => 300.0,
                         Kind::Link(..) => 110.0,
                         _ => 0.0,
@@ -605,7 +620,7 @@ impl Control {
                         Kind::Switch(_) => row.parts.push(Rect::new(right - 46.0, middle(26.0), 46.0, 26.0)),
                         Kind::Slider { .. } => row.parts.push(Rect::new(right - 236.0, middle(28.0), 150.0, 28.0)),
                         Kind::Menu { .. } => row.parts.push(Rect::new(right - 236.0, middle(30.0), 236.0, 30.0)),
-                        Kind::Field(_) => row.parts.push(Rect::new(right - 236.0, middle(30.0), 236.0, 30.0)),
+                        Kind::Field(..) => row.parts.push(Rect::new(right - 236.0, middle(30.0), 236.0, 30.0)),
                         Kind::Link(..) => row.parts.push(Rect::new(x, y, width, top)),
                         Kind::Choice { options, .. } => {
                             let (left, all, top) = if is_wide { (inner.0, inner.1, y + top - 4.0) } else { (right - 290.0, 290.0, middle(32.0)) };
@@ -755,7 +770,7 @@ impl Control {
                 }
                 Kind::Link(value, _) => add(0, row.rect, [full.as_str(), value].join(", "), State::Button),
                 // Windows' own text field speaks for itself.
-                Kind::Field(_) => add(0, Rect::new(row.rect.x, row.rect.y, row.rect.w - 260.0, row.rect.h), full, State::Text),
+                Kind::Field(..) => add(0, Rect::new(row.rect.x, row.rect.y, row.rect.w - 260.0, row.rect.h), full, State::Text),
             }
         }
         spots
@@ -833,7 +848,8 @@ impl Control {
 
     // Text fields
 
-    fn drop_edits(&mut self) {
+    /// The fields come back with what the rows say now.
+    pub fn drop_edits(&mut self) {
         for edit in self.edits.drain(..) {
             let _ = unsafe { DestroyWindow(edit.window) };
         }
@@ -843,7 +859,7 @@ impl Control {
         let up = -self.scroll.value as f32;
         let s = self.stage.scale;
         for (index, row) in self.rows.iter().enumerate() {
-            let Kind::Field(content) = &row.kind else { continue };
+            let Kind::Field(content, most) = &row.kind else { continue };
             let rect = row.parts[0].moved(0.0, up);
             let window = match self.edits.iter().find(|e| e.row == index) {
                 Some(edit) => edit.window,
@@ -855,7 +871,7 @@ impl Control {
                         self.font = CreateFontW(-(13.5 * s).round() as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
                     }
                     SendMessageW(window, WM_SETFONT, Some(WPARAM(self.font.0 as usize)), Some(LPARAM(1)));
-                    SendMessageW(window, 0x00C5 /* EM_LIMITTEXT */, Some(WPARAM(500)), None);
+                    SendMessageW(window, 0x00C5 /* EM_LIMITTEXT */, Some(WPARAM(*most)), None);
                     self.edits.push(Edit { window, row: index });
                     window
                 },
@@ -992,7 +1008,7 @@ fn draw_row(
     }
     let reserved = match &row.kind {
         Kind::Switch(_) => 64.0,
-        Kind::Slider { .. } | Kind::Menu { .. } | Kind::Field(_) => 250.0,
+        Kind::Slider { .. } | Kind::Menu { .. } | Kind::Field(..) => 250.0,
         Kind::Choice { .. } if row.parts[0].y < row.rect.y + 12.0 => 300.0,
         Kind::Link(..) => 130.0,
         _ => 0.0,
@@ -1086,7 +1102,7 @@ fn draw_row(
                 canvas.text_centered(&text(name, TextStyle::one(if on { Font::Bold } else { Font::Normal }, 12.5), part(i).w), part(i), if on { on_accent } else { colors.text });
             }
         }
-        Kind::Field(_) => {
+        Kind::Field(..) => {
             canvas.fill(part(0), 8.0, field_color(look));
             canvas.stroke(part(0), 8.0, 1.0, colors.line);
         }

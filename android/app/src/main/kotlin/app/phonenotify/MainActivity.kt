@@ -27,7 +27,7 @@ import android.widget.TextView
 import java.io.IOException
 import kotlin.concurrent.thread
 
-/** Shows how the connection is, and the steps to set it up: three permissions and the pairing. */
+/** Shows how the connection is, and the steps to set it up: the permissions and the pairing. */
 class MainActivity : Activity() {
     private lateinit var page: LinearLayout
     private lateinit var sign: StatusSign
@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var access: StepRow
     private lateinit var stayConnected: StepRow
     private lateinit var battery: StepRow
+    private var codes: StepRow? = null
     private lateinit var restricted: View
     private lateinit var pcName: TextView
     private lateinit var pcAddress: TextView
@@ -141,6 +142,10 @@ class MainActivity : Activity() {
         add(stayConnected)
         addLine()
         add(battery)
+        if (CodeAccess.isNeeded(context)) {
+            addLine()
+            codes = StepRow(context, R.drawable.ic_key, TEAL, "Show one-time codes") { askForCodes() }.also { add(it) }
+        }
     }
 
     private fun restrictedNote() = column().apply {
@@ -246,6 +251,8 @@ class MainActivity : Activity() {
             if (staysConnected) "Android leaves the connection alone" else "An accessibility service keeps the app running",
         )
         battery.show(isUnlimited, if (isUnlimited) "No battery limit" else "Android may pause the app when the screen is off")
+        val showsCodes = CodeAccess.isOn(this)
+        codes?.show(showsCodes, if (showsCodes) "Messages with codes show on your PC" else "Android hides messages with codes from this app")
         restricted.visibility = if (hasAccess && staysConnected) View.GONE else View.VISIBLE
 
         pcName.text = LinkStatus.pcName.ifEmpty { if (pairing == null) "No PC yet" else "Your PC" }
@@ -325,6 +332,39 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun askForCodes() {
+        val dialog = AlertDialog.Builder(this).setTitle("Show one-time codes")
+        if (CodeAccess.isOn(this)) {
+            dialog.setMessage("Messages with one-time codes show on your PC. If you turn this off, Android hides their text from Phone Notify again.")
+                .setPositiveButton("Keep it on", null)
+                .setNegativeButton("Turn off") { _, _ ->
+                    CodeAccess.turnOff(this)
+                    refresh()
+                }
+        } else {
+            dialog.setMessage(
+                "Android hides messages with one-time codes from other apps, because a code can let somebody sign in as you.\n\n" +
+                    "Phone Notify sends them only to your own PC, and encrypted. But anyone who can see your PC's screen can see them too.\n\n" +
+                    "Android allows this for apps that are linked with a device. It doesn't offer PCs there, so choose your own " +
+                    "Wi-Fi on the next screen. Nothing about your Wi-Fi changes.",
+            )
+                .setPositiveButton("Continue") { _, _ ->
+                    CodeAccess.ask(this, onAnswer = ::refresh, onProblem = ::sayCodesFailed)
+                }
+                .setNegativeButton("Not now", null)
+        }
+        dialog.show()
+    }
+
+    private fun sayCodesFailed() {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle("That didn't work")
+            .setMessage("Android couldn't link the app. Check that Wi-Fi is on, then try again.")
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
     private fun open(settings: Intent) {
         try {
             startActivity(settings)
@@ -353,6 +393,7 @@ class MainActivity : Activity() {
     }
 
     override fun onActivityResult(request: Int, resultCode: Int, data: Intent?) {
+        if (request == CodeAccess.REQUEST) return refresh()
         val link = data?.getStringExtra(ScanActivity.EXTRA_LINK) ?: return
         fill(Pairing.fromLink(link) ?: return)
         saveAndTest()
@@ -399,5 +440,6 @@ class MainActivity : Activity() {
         const val ORANGE = 0xFFC85A00.toInt()
         const val PURPLE = 0xFF5856D6.toInt()
         const val RED = 0xFFD0342C.toInt()
+        const val TEAL = 0xFF0E7C86.toInt()
     }
 }

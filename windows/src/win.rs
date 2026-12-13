@@ -264,23 +264,39 @@ pub fn play(file: &str) {
 
 // Clipboard and menus
 
-pub fn copy(window: HWND, text: &str) {
+/// Returns whether the text is in the clipboard now.
+pub fn copy(window: HWND, text: &str) -> bool {
+    const TRIES: u32 = 10;
     let text = wide(text);
     unsafe {
-        if OpenClipboard(Some(window)).is_err() {
-            return;
+        // Only one program at a time can open it. Others do that for a moment, such as ones that remember what was copied.
+        let is_open = (0..TRIES).any(|i| {
+            std::thread::sleep(std::time::Duration::from_millis(if i == 0 { 0 } else { 25 }));
+            OpenClipboard(Some(window)).is_ok()
+        });
+        if !is_open {
+            return false;
         }
-        let _ = EmptyClipboard();
-        if let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2) {
-            let target = GlobalLock(memory) as *mut u16;
-            if !target.is_null() {
-                std::ptr::copy_nonoverlapping(text.as_ptr(), target, text.len());
-                let _ = GlobalUnlock(memory);
-                // Windows owns the memory from here on.
-                let _ = SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(memory.0)));
+        let is_copied = EmptyClipboard().is_ok() && fill_clipboard(&text);
+        let _ = CloseClipboard();
+        is_copied
+    }
+}
+
+unsafe fn fill_clipboard(text: &[u16]) -> bool {
+    unsafe {
+        let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, size_of_val(text)) else { return false };
+        let target = GlobalLock(memory) as *mut u16;
+        if !target.is_null() {
+            std::ptr::copy_nonoverlapping(text.as_ptr(), target, text.len());
+            let _ = GlobalUnlock(memory);
+            // Windows owns the memory from here on.
+            if SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(memory.0))).is_ok() {
+                return true;
             }
         }
-        let _ = CloseClipboard();
+        let _ = GlobalFree(Some(memory));
+        false
     }
 }
 

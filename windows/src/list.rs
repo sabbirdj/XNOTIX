@@ -777,8 +777,8 @@ impl CardList {
             if let Some(card) = &entry.view {
                 // Pop-ups are read out by themselves, and the rest of the list can be reached by scrolling.
                 spots.push(Spot::button(Hit::Card(card.key.clone()), rect, card.spoken()));
-                if let (Some(code), Some(button)) = (&card.code, entry.face.as_ref().and_then(|f| f.code_button)) {
-                    spots.push(Spot::button(Hit::CardCode(card.key.clone()), button.moved(rect.x, rect.y), format!("Copy {code}")));
+                if let (Some(label), Some(button)) = (card.code_label(), entry.face.as_ref().and_then(|f| f.code_button)) {
+                    spots.push(Spot::button(Hit::CardCode(card.key.clone()), button.moved(rect.x, rect.y), label));
                 }
                 if card.clearable {
                     spots.push(Spot::button(Hit::CardClear(card.key.clone()), clear_button(rect), "Clear"));
@@ -796,6 +796,11 @@ impl CardList {
         // Only what's in view reacts.
         spots.retain(|s| s.rect.bottom() > view.y && s.rect.y < view.bottom());
         spots
+    }
+
+    /// The one-time code that a card shows.
+    pub fn code_on(&self, card: &str) -> Option<String> {
+        self.entries.iter().find(|e| e.card() == Some(card) && !e.is_leaving)?.view.as_ref()?.code.clone()
     }
 
     /// Where a card will be once everything has settled, as its top and bottom.

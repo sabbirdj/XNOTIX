@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.phonenotify"
-    android:versionCode="5"
-    android:versionName="0.5">
+    android:versionCode="6"
+    android:versionName="0.6">
 
     <uses-sdk
         android:minSdkVersion="29"
@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Lets the app ask to keep running while the phone sleeps. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- For showing one-time codes, which Android 15 and newer hide otherwise. See CodeAccess.kt. -->
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
     <!-- Only for scanning the pairing code. Typing it works too, so a camera isn't required. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

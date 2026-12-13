@@ -17,6 +17,8 @@ pub struct CardView {
     pub more: Option<String>,
     /// A one-time code that can be copied.
     pub code: Option<String>,
+    /// The button for it was just pressed, and whether that worked.
+    pub copied: Option<bool>,
     pub is_expanded: bool,
     pub clearable: bool,
     pub icon: Option<Rc<Picture>>,
@@ -28,6 +30,16 @@ impl CardView {
         let title = if self.title == self.app { "" } else { &self.title };
         let parts = [&self.app, title, &self.subtitle, &self.text, &self.when, self.more.as_deref().unwrap_or("")];
         parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ")
+    }
+
+    /// What the button for the code says.
+    pub fn code_label(&self) -> Option<String> {
+        let code = self.code.as_ref()?;
+        Some(match self.copied {
+            None => format!("Copy {code}"),
+            Some(true) => "Copied".into(),
+            Some(false) => "Try again".into(),
+        })
     }
 }
 
@@ -65,7 +77,10 @@ impl Face {
         let lines = if view.is_expanded { 0 } else { look.lines };
         let body = some(&view.text, TextStyle::many(Font::Normal, 14.0 * size, lines.max(if lines == 1 { 1 } else { 0 })), room);
         let more = view.more.as_deref().map(|m| text(m, TextStyle::one(Font::Normal, 12.0 * size), room));
-        let code = view.code.as_deref().map(|c| text(&format!("Copy {c}"), TextStyle::one(Font::Bold, 13.0 * size), room - 28.0));
+        let label = |content: &str| text(content, TextStyle::one(Font::Bold, 13.0 * size), room - 28.0);
+        let code = view.code_label().map(|c| label(&c));
+        // The button keeps its size while it says something else.
+        let code_width = view.code.as_deref().map_or(0.0, |c| label(&format!("Copy {c}")).w);
 
         let mut height = title.h;
         height += subtitle.as_ref().map_or(0.0, |t| t.h) + body.as_ref().map_or(0.0, |t| t.h);
@@ -78,7 +93,7 @@ impl Face {
         let top = (total + TOP - BOTTOM - height) / 2.0;
         Self {
             height: total.ceil(),
-            code_button: code.as_ref().map(|c| Rect::new(column, top + code_top, c.w + 28.0, c.h + 10.0)),
+            code_button: code.as_ref().map(|c| Rect::new(column, top + code_top, code_width + 28.0, c.h + 10.0)),
             column,
             column_height: height,
             title,

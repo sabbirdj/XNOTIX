@@ -41,6 +41,7 @@ const PREVIEW: usize = 6;
 /// Keeps everything moving while a menu is open, because Windows runs its own loop then.
 const DURING_MENU: usize = 7;
 const KNOCK: usize = 8;
+const COPIED: usize = 9;
 
 const COUNT_STEP: f64 = 0.25;
 const HISTORY: usize = 200;
@@ -65,7 +66,6 @@ pub struct App {
     events: Receiver<Event>,
     code: String,
     status: Status,
-    device: String,
     address: Option<String>,
     squares: Option<qr::Squares>,
     wallpaper: Wallpaper,
@@ -82,6 +82,8 @@ pub struct App {
     last_sound: Option<Instant>,
     last_frame: Option<Instant>,
     previews: u32,
+    /// The card whose code was just copied, and whether that worked.
+    copied: Option<(String, bool)>,
     taskbar_created: u32,
     pub later: Vec<Later>,
     /// How long each frame took, in microseconds, for tests.
@@ -121,7 +123,6 @@ impl App {
             events,
             code,
             status: Status::Waiting,
-            device: String::new(),
             address: None,
             squares: None,
             wallpaper,
@@ -137,6 +138,7 @@ impl App {
             last_sound: None,
             last_frame: None,
             previews: 0,
+            copied: None,
             taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
             later: vec![],
             #[cfg(feature = "snapshots")]
@@ -227,7 +229,7 @@ impl App {
     fn info(&self) -> Info {
         Info {
             status: self.status,
-            device: self.device.clone(),
+            device: self.settings.phone_name().into(),
             can_clear: self.store.can_clear(),
             has_paired: self.settings.has_paired,
             address: self.address.clone(),
@@ -288,6 +290,7 @@ impl App {
             when: win::relative_time(item.posted_at, now),
             more: None,
             code: self.settings.copy_codes.then(|| policy::one_time_code(&item.text)).flatten(),
+            copied: self.copied.as_ref().filter(|(key, _)| *key == item.key).map(|(_, worked)| *worked),
             is_expanded: self.panel_expanded(&item.key),
             clearable: item.clearable,
             icon: item.icon.clone(),
@@ -439,7 +442,7 @@ impl App {
         if view.text != item.text {
             (view.code, view.photo) = (None, None);
         }
-        view.is_expanded = false;
+        (view.is_expanded, view.copied) = (false, None);
         self.pop_up(Popup { view, conversation: item.conversation.as_ref().map(|c| format!("{}|{c}", item.pkg)), left: self.settings.seconds, is_own: false });
     }
 
@@ -491,11 +494,17 @@ impl App {
     fn phone_events(&mut self) {
         while let Ok(event) = self.events.try_recv() {
             match event {
-                Event::Status(status, device) => {
+                Event::Status(status, phone) => {
                     self.status = status;
-                    self.tell_problem();
                     if status == Status::Connected {
-                        self.device = device;
+                        if self.settings.phone != phone {
+                            self.settings.phone = phone;
+                            self.save_soon();
+                            // The field for the name still has the other phone's.
+                            if let Some(control) = &mut self.control {
+                                control.drop_edits();
+                            }
+                        }
                         self.panel.is_pairing = false;
                         if !self.settings.has_paired {
                             self.settings.has_paired = true;
@@ -507,6 +516,7 @@ impl App {
                             self.save_soon();
                         }
                     }
+                    self.tell_problem();
                     self.panel.stage.is_dirty = true;
                     self.refresh_control();
                 }
@@ -531,7 +541,7 @@ impl App {
 
     /// Says once when the phone can't connect until the user does something. An empty widget shows it by itself.
     fn tell_problem(&mut self) {
-        let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &self.tray_icon()) };
+        self.refresh_tip();
         if self.status == Status::Connected {
             self.told = None;
         }
@@ -639,7 +649,7 @@ impl App {
                 self.show_cards();
             }
             Hit::CardClear(key) => self.clear_card(&key),
-            Hit::CardCode(key) => self.copy_code(&key),
+            Hit::CardCode(key) => self.copy_code(&key, self.panel.list.code_on(&key)),
             Hit::SwipeClear => {
                 if let Some(card) = self.panel.list.press_clear() {
                     self.clear_card(&card);
@@ -673,10 +683,21 @@ impl App {
         }
     }
 
-    fn copy_code(&mut self, key: &str) {
-        if let Some(code) = self.store.item(key).and_then(|i| policy::one_time_code(&i.text)) {
-            win::copy(self.hidden, &code);
-        }
+    /// Copies the code that the pressed button shows, and lets the button say so for a moment.
+    fn copy_code(&mut self, key: &str, code: Option<String>) {
+        let Some(code) = code else { return };
+        let worked = win::copy(self.hidden, &code);
+        self.copied = Some((key.into(), worked));
+        self.popups.set_copied(key, worked);
+        self.show_cards();
+        timer(self.hidden, COPIED, if worked { 1300 } else { 2500 });
+    }
+
+    /// The button says "Copy" again. A pop-up has done its job once its code is copied.
+    fn forget_copied(&mut self) {
+        self.copied = None;
+        self.popups.forget_copied();
+        self.show_cards();
     }
 
     fn press_popup(&mut self, hit: Hit) {
@@ -695,10 +716,7 @@ impl App {
                 }
             },
             Hit::CardClear(key) => self.clear(&[key]),
-            Hit::CardCode(key) => {
-                self.copy_code(&key);
-                self.popups.remove(&key);
-            }
+            Hit::CardCode(key) => self.copy_code(&key, self.popups.list.code_on(&key)),
             _ => {}
         }
     }
@@ -1134,10 +1152,15 @@ impl App {
             SAVE => {
                 stop_timer(self.hidden, SAVE);
                 self.settings.save();
+                self.refresh_tip(); // The phone may have a new name.
             }
             PREVIEW => {
                 stop_timer(self.hidden, PREVIEW);
                 self.preview();
+            }
+            COPIED => {
+                stop_timer(self.hidden, COPIED);
+                self.forget_copied();
             }
             DURING_MENU => {
                 if self.needs_frame() {
@@ -1524,6 +1547,10 @@ impl App {
             *to = from;
         }
         NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: self.hidden, uID: 1, uFlags: NIF_TIP, szTip: tip, ..Default::default() }
+    }
+
+    fn refresh_tip(&self) {
+        let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &self.tray_icon()) };
     }
 
     fn add_tray_icon(&self) {

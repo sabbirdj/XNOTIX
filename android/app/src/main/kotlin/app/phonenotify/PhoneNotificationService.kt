@@ -167,6 +167,11 @@ class PhoneNotificationService : NotificationListenerService() {
             }
         }
 
+        /** Android only looks at what this app may see when it starts the service. `onListenerDisconnected` starts it again. */
+        fun restart() {
+            current?.requestUnbind()
+        }
+
         /** Connects again using the saved pairing. */
         fun reconnect() {
             current?.link?.reconnect()

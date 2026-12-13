@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const CODE_LENGTH: usize = 16;
+/// Longer names wouldn't fit on the widget.
+pub const PHONE_NAME_LENGTH: usize = 40;
 /// No 0/O or 1/I, so the code is easy to copy by hand. 32 symbols, 16 long = 80 bits.
 const CODE_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -88,6 +90,10 @@ pub struct Settings {
     pub has_paired: bool,
     /// Where the phone was last time, to ask it to connect again.
     pub phone_address: Option<String>,
+    /// What the phone that connected last calls itself, usually its model.
+    pub phone: String,
+    /// The user's own names for phones, by what each phone calls itself.
+    pub phone_names: BTreeMap<String, String>,
 
     // The widget
     pub left: Option<f64>,
@@ -179,6 +185,8 @@ impl Default for Settings {
             protected_code: None,
             has_paired: false,
             phone_address: None,
+            phone: String::new(),
+            phone_names: BTreeMap::new(),
             left: None,
             top: None,
             panel_place: PanelPlace::Free,
@@ -295,17 +303,35 @@ impl Settings {
         }
     }
 
-    /// Everything back to how it was at first, except the pairing and where the widget is.
+    /// Everything back to how it was at first, except the pairing, the phone's name and where the widget is.
     pub fn reset(&mut self) {
         *self = Self {
             protected_code: self.protected_code.take(),
             has_paired: self.has_paired,
             phone_address: self.phone_address.take(),
+            phone: std::mem::take(&mut self.phone),
+            phone_names: std::mem::take(&mut self.phone_names),
             left: self.left,
             top: self.top,
             path: std::mem::take(&mut self.path),
             ..Self::default()
         };
+    }
+
+    /// What to call the phone that connected last.
+    pub fn phone_name(&self) -> &str {
+        self.phone_names.get(&self.phone).unwrap_or(&self.phone)
+    }
+
+    /// Without a name, or with its own, the phone is called what it calls itself.
+    pub fn rename_phone(&mut self, name: &str) {
+        let name: String = name.trim().chars().take(PHONE_NAME_LENGTH).collect();
+        let name = name.trim_end();
+        if name.is_empty() || name == self.phone {
+            self.phone_names.remove(&self.phone);
+        } else {
+            self.phone_names.insert(self.phone.clone(), name.into());
+        }
     }
 
     pub fn app(&self, pkg: &str) -> AppSettings {
@@ -349,4 +375,63 @@ pub fn starts_with_windows() -> bool {
 pub fn set_starts_with_windows(on: bool) {
     let command = std::env::current_exe().ok().filter(|_| on).map(|exe| format!("\"{}\" --hidden", exe.display()));
     win::set_registry_text(RUN_KEY, RUN_NAME, command.as_deref());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_phone(phone: &str) -> Settings {
+        Settings { phone: phone.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_phone_can_be_renamed() {
+        let mut settings = with_phone("Google Pixel 9");
+        assert_eq!(settings.phone_name(), "Google Pixel 9");
+        settings.rename_phone("  My phone ");
+        assert_eq!(settings.phone_name(), "My phone");
+
+        // It's still there after a restart, and after resetting the settings.
+        let text = serde_json::to_vec(&settings).unwrap();
+        let mut settings: Settings = serde_json::from_slice(&text).unwrap();
+        settings.reset();
+        assert_eq!(settings.phone_name(), "My phone");
+    }
+
+    #[test]
+    fn without_a_name_the_phone_keeps_its_own() {
+        let mut settings = with_phone("Google Pixel 9");
+        for name in ["", "   ", "Google Pixel 9"] {
+            settings.rename_phone("My phone");
+            settings.rename_phone(name);
+            assert_eq!(settings.phone_name(), "Google Pixel 9");
+            assert!(settings.phone_names.is_empty());
+        }
+    }
+
+    #[test]
+    fn another_phone_does_not_get_the_name() {
+        let mut settings = with_phone("Google Pixel 9");
+        settings.rename_phone("My phone");
+        settings.phone = "Samsung SM-A556E".into();
+        assert_eq!(settings.phone_name(), "Samsung SM-A556E");
+        settings.rename_phone("Work");
+        assert_eq!(settings.phone_name(), "Work");
+        settings.phone = "Google Pixel 9".into();
+        assert_eq!(settings.phone_name(), "My phone");
+    }
+
+    #[test]
+    fn long_names_are_cut_between_letters() {
+        let mut settings = with_phone("Google Pixel 9");
+        settings.rename_phone(&"é📱".repeat(40));
+        assert_eq!(settings.phone_name().chars().count(), PHONE_NAME_LENGTH);
+    }
+
+    #[test]
+    fn older_settings_have_no_phone_yet() {
+        let settings: Settings = serde_json::from_str(r#"{"HasPaired":true,"PhoneAddress":"192.168.0.20"}"#).unwrap();
+        assert!(settings.has_paired && settings.phone.is_empty() && settings.phone_name().is_empty());
+    }
 }

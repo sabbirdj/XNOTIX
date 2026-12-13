@@ -32,7 +32,7 @@ Phone Notify has two parts: a small widget for Windows and an app for Android. T
 - Puts three or more into **one stack**. A click opens it, grouped by app. One more click opens an app.
 - **Swipe left or right to clear** a notification on the PC and on the phone.
 - Shows each chat message as its own card, with the group's name and the sender.
-- Adds a **Copy** button to messages with a one-time code.
+- Adds a **Copy** button to messages with a one-time code. Newer phones need [one more step](#2-on-the-phone) for that.
 - Keeps music, downloads and calls apart, under **Ongoing**.
 
 **As pop-ups**
@@ -70,13 +70,14 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 
 1. Copy the app to your phone and open it there. **Show file** in the setup program shows you where it is, or download [**Phone-Notify.apk**](https://github.com/sabbirdj/Apple-Style-Notification-For-Windows/releases/latest/download/Phone-Notify.apk) with your phone. Allow installing from that source if Android asks.
 2. Open Phone Notify, tap **Scan QR code** and point the phone at the widget.
-3. Turn on the three steps under **Setup**:
+3. Turn on the steps under **Setup**:
 
 | Step | Why |
 |---|---|
 | **Read notifications** | Without it, the app has nothing to show on your PC. |
 | **Stay connected** | An accessibility service that does nothing else. Android doesn't stop an app while one is on. |
 | **Run while the phone sleeps** | Takes away the battery limit, so notifications arrive with the screen off. |
+| **Show one-time codes** | Only if you want it, and only on Android 15 and newer, which hide messages with codes from other apps. Android asks you to link the app with a device. It doesn't offer PCs there, so choose your own Wi-Fi. |
 
 <img src="docs/images/phone-app.png" alt="The phone app: not paired yet, connected, and connected in dark mode.">
 
@@ -124,7 +125,7 @@ Open the stack and click the gear, or right-click the icon next to the clock. Ev
 
 | Page | What you can change |
 |---|---|
-| **Overview** | See the connection, pair a phone, try a pop-up |
+| **Overview** | See the connection, give your phone a name, pair a phone, try a pop-up |
 | **Position** | Nine places for pop-ups, which screen, where the widget is, lock it there, keep it on top, its width |
 | **Glass and look** | Frosted, clear, tinted or solid glass, blur, color, light or dark, corners, text size, color emoji, shadow |
 | **Animation** | Slide, pop, drop, fade or none, where pop-ups come from, speed and bounce |
@@ -147,6 +148,7 @@ Notifications are private, so here is exactly what happens with them.
 - **They're never saved on the PC.** The history is only kept in memory, and you can turn it off.
 - **The pairing code is saved encrypted** on the PC, so only your Windows account can read it. On the phone it's in the app's own private storage.
 - **The firewall rule is narrow:** one port, for this program, and only for devices in your own network.
+- **One-time codes stay hidden until you decide otherwise.** Android 15 and newer hide messages with codes from apps like this one. **Show one-time codes** in the phone app changes that, and turns it off again too. Then everyone who can see your PC's screen can also see the codes.
 - **The accessibility service can't see anything.** It asks for no events and isn't allowed to read the screen, as [its settings](android/app/src/main/res/xml/stay_connected.xml) show. It's only there so that Android leaves the app running.
 
 Good to know: anyone who has your pairing code and is in your network could pair too. If somebody else may have seen it, choose **Pair a phone** on the PC, then **Get a new code**, and scan it again. The encryption has no forward secrecy, so someone who recorded your network traffic and gets the code later could read it. No outside security experts have checked the program yet.
@@ -158,9 +160,10 @@ Good to know: anyone who has your pairing code and is in your network could pair
 | The phone says **Looking for your PC** | Are both in the same network? A guest Wi-Fi often keeps devices apart. |
 | It still doesn't find the PC | Open the setup program again, so it can repair the firewall rule. |
 | **The code doesn't match** | Choose **Pair a phone** on the PC and scan the code again. |
-| It loses the connection when the phone sleeps | Turn on all three steps in the app, and check the phone's own battery settings. |
+| It loses the connection when the phone sleeps | Turn on **Stay connected** and **Run while the phone sleeps** in the app, and check the phone's own battery settings. |
 | It stopped after **Force stop** | Android turns the accessibility service off then. Turn **Stay connected** on again. |
 | No pop-ups | Is Do not disturb on, or a full-screen app open? |
+| **Sensitive notification content hidden** | Android hides a one-time code. Turn on **Show one-time codes** in the phone app. |
 
 ## How it works
 

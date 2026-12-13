@@ -2,7 +2,7 @@
 
 How to build Phone Notify from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes widget **0.7.0** with its setup program, and phone app **0.5** (version code 5). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes widget **0.8.0** with its setup program, and phone app **0.6** (version code 6). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -70,7 +70,7 @@ These were chosen by the owner of the project. Keep them.
 - Drag any card up or down to move the whole widget. The place is remembered.
 - **Lock position** keeps it there: dragging does nothing then, while clicks and swipes still work. It's off at first.
 - Each message of a chat is its own card. Group chats show the group's name and the sender's photo with the app icon as a small badge.
-- One-time codes get a "Copy 123456" button.
+- One-time codes get a "Copy 123456" button. Once it has copied, it says "Copied".
 - Right-click a card: copy text, remind me later, no pop-ups from this app, settings for this app, control center, clear.
 - Ongoing things such as music and downloads sit in their own "Ongoing" group and can't be cleared.
 - When empty it says "You're all caught up", "Waiting for your phone", or what is wrong.
@@ -174,6 +174,8 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 0.8.0 | The phone can get a name of your own. |
+| 0.7.1 | The button for one-time codes says whether it worked, and waits its turn if another program is using the clipboard. With phone app 0.6, codes also arrive from Android 15 and newer. |
 | 0.7.0 | Setup program. The widget can quit when another program asks, and can remove itself from the PC. |
 | 0.6.1 | Swiping right clears too, not only left. New setting "Lock position". |
 | 0.6.0 | One stack for 3 or more, no header, buttons only while it's open. The phone connects again by itself. |
@@ -259,7 +261,7 @@ The `windows` crate only contains what you ask for. These are the features it ne
 | Security | `Security`, `Security_Cryptography` |
 | System | `Foundation`, `Globalization`, `Media_Audio`, `Storage_FileSystem`, `System_Com`, `System_DataExchange`, `System_LibraryLoader`, `System_Memory`, `System_Ole`, `System_Registry`, `System_SystemInformation`, `System_Threading`, `System_Time`, `System_Variant` |
 
-**Package**: name `phone-notify`, version 0.7.0, edition 2024, not published. The program is called `PhoneNotify`. A second one, `PhoneNotifySetup`, is only built with the feature `setup`, because the finished widget goes inside it (3.21).
+**Package**: name `phone-notify`, version 0.8.0, edition 2024, not published. The program is called `PhoneNotify`. A second one, `PhoneNotifySetup`, is only built with the feature `setup`, because the finished widget goes inside it (3.21).
 
 **Release build**: `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`. Normal builds use `opt-level = 1`, because drawing without any optimization is too slow to judge the motion. Keep `Cargo.lock`, so the versions stay the same on every PC.
 
@@ -365,7 +367,7 @@ each step: speed += (stiffness × (target - value) - friction × speed) × time
 | Screens | All of them, the main one first, then from left to right and top to bottom. Keep the full area, the area without the taskbar, and the scaling of each. |
 | Times on cards | `now` (under a minute, or in the future), `5m ago` (under an hour), `2h ago` (same day), `Yesterday, 18:30`, then `3 Dec`. Clock times follow the user's Windows format, without seconds. |
 | Sounds | The `.wav` files in `C:\Windows\Media` below 700,000 bytes, without those starting with "Alarm" or "Ring". Those with "Notify" in the name come first, the rest by name. Playing doesn't wait for the end. |
-| Clipboard | Plain text |
+| Clipboard | Plain text. Only one program at a time can open it, so try up to 10 times with pauses of 25 ms, and tell the caller whether it worked. |
 | Menus | Windows' own pop-up menu. Bring the owner window to the front first, otherwise a click elsewhere doesn't close it. Double every `&`, so app names show correctly. |
 | Icon | Read from the built-in icon file: the smallest size that's big enough |
 
@@ -514,13 +516,17 @@ Saved as `%APPDATA%\Phone Notify\settings.json`, readable, with names written `L
 | Remember what arrived | `History` | on | Only the switch. The history itself is never saved. |
 | Apps | `Apps` | empty | By the app's id: `Name`, `Popups` (on), `Sound` (on), `HideText`, `Important`, `Hidden` (all off) |
 | Rules | `Rules` | empty | A list of `App`, `Words` and `Action`: `Quiet`, `Hide`, `Clear`, `Always`, `Sound` |
+| Phone | `Phone` | empty | What the phone that connected last calls itself, such as "Google Pixel 9" |
+| Names for phones | `PhoneNames` | empty | By what each phone calls itself: the user's name for it, up to 40 letters |
 | Pairing | `ProtectedCode`, `HasPaired`, `PhoneAddress` | none | The encrypted code, whether a phone has ever connected, and where it was last time |
 
 **The pairing code** has 16 symbols from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no 0, O, 1 or I). 32 symbols divide 256 evenly, so a random byte modulo 32 gives every symbol the same chance. That's 80 bits. It's saved encrypted with Windows' `CryptProtectData`, so only this Windows user can read it. Never write it to a log. It's made on the first start, or taken from the file given with `--import-code` if that has a proper code.
 
 **Start with Windows**: the value `Phone Notify` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the exe's path in quotes followed by `--hidden`.
 
-**Resetting** keeps the pairing, the place it was dragged to and the list of known apps.
+**The phone's name** is the user's own name for it, or else what the phone calls itself. Names belong to a phone, not to the pairing, so a second phone doesn't get the name of the first, and the first still has its name when it comes back. Spaces at both ends are left out. An empty name, or the phone's own, removes the saved one. The name stays on this PC: the phone isn't told.
+
+**Resetting** keeps the pairing, the names for phones, the place it was dragged to and the list of known apps.
 
 ## 3.7 Encryption
 
@@ -650,7 +656,7 @@ It doesn't stand alone directly after a letter or digit (except G, for "G-482913
 | Group chat's name | 14 bold, under the title |
 | Text | 14, line height 19, up to 4 lines |
 | "2 more" | 12, secondary color, 2 below |
-| Copy button | "Copy 123456", 13 bold, 7 below, text plus 28 wide and 10 high, fully round, in the control color |
+| Copy button | "Copy 123456", 13 bold, 7 below, text plus 28 wide and 10 high, fully round, in the control color. After a click it says "Copied" for 1.3 s, or "Try again" for 2.5 s. It keeps its width, so nothing moves. |
 
 - App icon: corners 10. Photo: a circle, with the app icon as an 18 × 18 badge, corners 5. The badge reaches 3 beyond the photo on the right and 2 below.
 - No icon yet: the app's first letter, 18 bold, on a square with corners 10 in the control color.
@@ -740,7 +746,7 @@ A heading without a thread, such as "Ongoing", only has the name.
 | Part | Name for screen readers |
 |---|---|
 | × on a card | Clear |
-| Copy button | Copy 123456 |
+| Copy button | Copy 123456, then Copied or Try again |
 | "Show less" in both places | Show less |
 | × on a heading, and once it asks | Clear these, then Clear on phone too |
 | × above the list, and once it asks | Clear all, then Clear on phone too |
@@ -788,7 +794,7 @@ A layered window without a frame, 20 wider on each side than the cards for the s
 | Old app | Update the app on your phone | Phone Notify there is older than this widget. |
 | Port taken | Close the other widget first | Only one can listen to your phone. |
 
-The titles are also the status text in the control center and the tooltip next to the clock, except for "Connected to {phone}".
+The titles are also the status text in the control center and the tooltip next to the clock, except for "Connected to {phone}". {phone} is the user's own name for it, if there is one (3.6).
 
 **The pairing card** shows until a phone has connected for the first time, and after "Pair a phone". It's one glass card, as wide as the others. Measured from its top, 20 from its left:
 
@@ -825,6 +831,7 @@ A second layered window, always on top, that never takes the keyboard from the a
 - Time runs in steps of 0.25 seconds. It stands still while the pointer is on one or one is pressed.
 - A conversation replaces its own pop-up instead of adding another. Beyond the most that may show, the oldest goes.
 - When a notification is cleared on the phone, its pop-up goes too.
+- The button for a one-time code copies exactly the code it shows. Its pop-up then stays for 1.3 s, so that "Copied" can be read. If copying failed, it stays as long as it would have anyway.
 - It's hidden, and its memory freed, once the last one has left.
 
 ## 3.17 The control center
@@ -861,7 +868,7 @@ A normal window, 880 × 660 inside, at least 640 × 420, in the middle of the sc
 | Slider | 150 wide, its right end 86 before the row's inner margin. Track 4 high, the stronger control color, accent color up to the knob. White knob, radius 9 (9.5 with the pointer on it), with a shadow of radius 9.5 in `0x33000000`, 0.5 lower. It stays 9 inside both ends. The value is at the right, 13, secondary color. |
 | Choice | 32 high, corners 9, control color. The selected part is 3 further in, corners 7, accent color, 12.5 bold, white on light and black on dark. 290 wide next to the label, or below the label at full width if the settings are narrower than 420 or an option plus 18 doesn't fit its part. The row is 42 higher then. |
 | Menu | 236 × 30, corners 8, text 13, arrow `E70D` in size 10. Opens Windows' own menu below it. |
-| Text field | 236 × 30, corners 8, `0xFFEDEDF1` light, `0xFF3D3D40` dark, a 1-unit border. Text 13.5, at most 500 characters. |
+| Text field | 236 × 30, corners 8, `0xFFEDEDF1` light, `0xFF3D3D40` dark, a 1-unit border. Text 13.5, at most 500 characters, or 40 for the phone's name. |
 | Nine places | A small screen, 264 × 150, centered, corners 12, `0xFFDCE6F5` light, `0xFF1F2A3A` dark, a 1-unit border and a taskbar (80 free at each side, 5 high, 4 from the bottom). Nine cards of 60 × 20, corners 6, 10 from the edges, 14 from the bottom. The selected one is in the accent color with a dot of radius 5 and two lines (30 and 22 wide, 3 high) in it. The others are in the secondary color, 22% visible, 55% with the pointer on them. Their names: Top left, Top center, Top right, Middle left, Center, Middle right, Bottom left, Bottom center, Bottom right. |
 | Colors | Circles of 21 (23 with the pointer on them), every 38. The selected one has a ring around it, 30 across and 2 wide, in the text color. |
 | Days | 7 equal parts, 32 high, corners 8, 6 apart, 12.5. On: accent color and bold. |
@@ -893,7 +900,7 @@ Bold names below are headings. Everything else is a row, in this order.
 - Status: the dot is in the good color when connected, secondary when waiting, attention for a problem. Note: "New notifications pop up on this PC.", "Quiet time is on, so nothing pops up." or "Pop-ups are turned off."
 - Switches: Pop-ups. Do not disturb, with the note "Nothing pops up until you turn this off." Sound.
 - **Try it**: buttons "Show a test pop-up" and "Show three".
-- **Phone**: buttons "Pair a phone" and "Show the widget". Below, the version: "Phone Notify 0.7.0, made in Rust."
+- **Phone**: text field "Name" with the phone's name in it. Note: "Leave it empty for its own name, Google Pixel 9." It shows once a phone has connected, also while that phone is away. Each letter changes the status above at once, and the tooltip next to the clock when the settings are saved. If another phone connects meanwhile, the field takes over that phone's name. Below, buttons "Pair a phone" and "Show the widget", then the version: "Phone Notify 0.8.0, made in Rust."
 
 **Position**
 
@@ -956,7 +963,7 @@ The tints: Blue `0A84FF`, Indigo `5E5CE6`, Purple `BF5AF2`, Pink `FF375F`, Red `
 
 - **The widget**: menu "Put everything in one stack": From 2, 3, 4, 5 or 10 notifications, or Never. Note: "Click the stack to open it. The buttons for clearing and settings show then too." Choice "Stacks inside". Switch "Show ongoing ones", with the note "Such as music, downloads and calls."
 - **Windows**: switch "Start with Windows", in a test copy with the note "Not available in a test copy." Menu "Key to show or hide the widget".
-- **Start over**: buttons "Reset all settings" and "Quit Phone Notify". Both ask first: the button turns to the attention color and says "Click again to confirm" for 4 seconds. Note: "Resetting keeps your phone paired."
+- **Start over**: buttons "Reset all settings" and "Quit Phone Notify". Both ask first: the button turns to the attention color and says "Click again to confirm" for 4 seconds. Note: "Resetting keeps your phone paired, and its name."
 
 Text fields say "Separate them with commas, such as: …" with their example as the note.
 
@@ -1147,7 +1154,7 @@ A card of glass in the middle of the screen, without a frame. It can be dragged 
 | Before removing | Remove Phone Notify? | This takes the widget off this PC. / The app on your phone stays. | Delete settings and pairing too (off): "Otherwise they're back if you install it again." | Remove · Cancel |
 | Removed | Removed | Phone Notify is off this PC. / You can delete the app on your phone too. | | Done |
 
-The first page also says the version and the needed space at the bottom, in size 12: "Version 0.7.0 · needs 2.5 MB". The dialog behind **Change** is called "Where should Phone Notify go?"
+The first page also says the version and the needed space at the bottom, in size 12: "Version 0.8.0 · needs 2.5 MB". The dialog behind **Change** is called "Where should Phone Notify go?"
 
 **What it says when something goes wrong**
 
@@ -1312,9 +1319,10 @@ One Kotlin file for each job. Build them in this order:
 |---|---|
 | Package, name | `app.phonenotify`, "Phone Notify" |
 | Android versions | API 29 to 36 |
-| Version | Name 0.5, code 5. **Raise the code for every version you hand out.** |
-| Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera |
+| Version | Name 0.6, code 6. **Raise the code for every version you hand out.** |
+| Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera. None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
+| Companion devices | `android.software.companion_device_setup`, not required. Declares what the step for one-time codes uses. |
 | `queries` | Apps with a main activity, so it can look up the names and icons of other apps |
 | Backup | Off, because the pairing belongs to this phone |
 | Main page | Can be opened by the launcher. It gets smaller when the keyboard opens. |
@@ -1346,6 +1354,7 @@ One Kotlin file for each job. Build them in this order:
 | Bell | A dome 11 wide from (12, 4), straight sides down to 13.5, then out to a line 14.4 wide at 16.3. Below it a short arc for the clapper, 4 wide at 19.5. |
 | Check | (5.5, 12.5) to (9.7, 16.7) to (18.5, 7.5) |
 | Link | Two open links of a chain, leaning to the top right, hooked into each other in the middle. Their round ends have a radius of 4. |
+| Key | A ring of radius 4 around (8, 15.5). From its top right a line from (11, 12.5) to (19.5, 4), with two short teeth to the bottom right. |
 | Battery | A box 15 × 8 with corners 2, from (3, 8). A line 2 high at 21, for its tip. Three lines 1 high inside, at 6.5, 10 and 13.5. |
 | Search | A circle of radius 6 around (10.5, 10.5), and a line from (15, 15) to (19.5, 19.5) |
 | Warning | A circle of radius 8.5 around (12, 12), in it a line from 7 to 13 and a dot at 17 |
@@ -1430,7 +1439,7 @@ One scrolling page, at most 560 dp wide, with 16 dp at the sides. Everything is 
 
 1. "Phone Notify", 32 sp bold, 20 from the top.
 2. **The status card**, 16 below, with 20 free inside at the sides, 6 at the top and 22 at the bottom. A 76 dp colored disc with a white icon, 19 inside, in a space 136 high. A title of 22 sp bold and 4 below it a line of 15 sp, both centered. 16 below that "Try now", while it's paired but not connected. It tries at once and says "Trying…" for 3 seconds.
-3. **Setup**, 26 below. Three rows, at least 70 high, 16 free inside at the sides and 12 at the top and bottom, with a 32 dp badge (corners 9, icon 6 inside), a title of 16 sp, a note of 13 sp, and on the right "Turn on" or a green check mark of 24. The texts start 14 after the badge. Between the rows are lines that start at 62.
+3. **Setup**, 26 below. Three rows, on Android 15 and newer four, at least 70 high, 16 free inside at the sides and 12 at the top and bottom, with a 32 dp badge (corners 9, icon 6 inside), a title of 16 sp, a note of 13 sp, and on the right "Turn on" or a green check mark of 24. The texts start 14 after the badge. Between the rows are lines that start at 62.
 4. A note about restricted settings, until the first two steps are done: "Does Android say that a setting is restricted? Open the app's info, tap the three dots at the top and choose Allow restricted settings. Then try again." With the text button "Open app info".
 5. **Your PC**, 26 below. A blue badge with the PC icon, its name and address, "Scan QR code" (or "Pair with another PC" once it's paired), and "Enter the code by hand", which folds out two fields. The scan button is the main one only until it's paired, and again if the code doesn't match.
 
@@ -1466,6 +1475,7 @@ While it's looking, two rings spread from the disc: to 1.75 times its size, from
 | Read notifications | bell, `0xFFD0342C` | Needed to show them on your PC, then New notifications go to your PC | Notification access |
 | Stay connected | link, `0xFF5856D6` | An accessibility service keeps the app running, then Android leaves the connection alone | Our own explanation first, then Accessibility |
 | Run while the phone sleeps | battery, `0xFF23813C` | Android may pause the app when the screen is off, then No battery limit | Android's question about battery limits |
+| Show one-time codes | key, `0xFF0E7C86` | Android hides messages with codes from this app, then Messages with codes show on your PC | Our own explanation first, then Android's question |
 
 A few phones leave out single settings pages. Then open Settings itself.
 
@@ -1476,6 +1486,23 @@ A few phones leave out single settings pages. Then open Settings itself.
 > Android will warn that the service can control your phone. This one can't read your screen, see what you type or tap for you.
 >
 > On the next screen, open "Phone Notify: stay connected" and turn it on. Samsung phones list it under Installed apps.
+
+**One-time codes** need a step of their own. Since Android 15, a message with a code reaches apps that read notifications only as "Sensitive notification content hidden". Android makes an exception for apps that the user has linked with a companion device, such as a watch.
+
+- Show the step only on Android 15 (API 35) and newer, and only if the phone has the companion device feature. It's optional and off at first, because it lifts a protection. The user has to decide that.
+- Ask with Android's `CompanionDeviceManager` and a filter for Wi-Fi devices. Android shows a list of the Wi-Fi networks nearby and the user chooses their own. It needs no Bluetooth and no extra permission. Nothing else is done with that link.
+- A link without any device (`setSelfManaged`) would fit better, because the app could show the PC's name. But only apps that come with the phone may use it.
+- Android only checks what an app may see when it starts the notification service. So let go of the service after every change (`requestUnbind`) and ask for it back (5.2). Otherwise the codes stay hidden until the next restart.
+- The step is on if there is a link. Saying no, going back or finding no Wi-Fi needs no message from the app, because Android's window says enough.
+- The link stays after an update of the app and after a restart of the phone.
+
+> Android hides messages with one-time codes from other apps, because a code can let somebody sign in as you.
+>
+> Phone Notify sends them only to your own PC, and encrypted. But anyone who can see your PC's screen can see them too.
+>
+> Android allows this for apps that are linked with a device. It doesn't offer PCs there, so choose your own Wi-Fi on the next screen. Nothing about your Wi-Fi changes.
+
+Title "Show one-time codes", buttons "Continue" and "Not now". Once it's on, tapping the step says: "Messages with one-time codes show on your PC. If you turn this off, Android hides their text from Phone Notify again." with "Keep it on" and "Turn off", which removes the link. If Android refuses to ask at all: "That didn't work", "Android couldn't link the app. Check that Wi-Fi is on, then try again."
 
 **The PC card**
 
@@ -1553,7 +1580,7 @@ To update, start the newer setup program. To remove it, use Windows' own list: S
 
 1. Copy the APK to the phone and open it. Allow installing from that source if Android asks.
 2. Open Phone Notify, tap **Scan QR code** and point it at the widget.
-3. Turn on all three setup steps.
+3. Turn on the setup steps. **Show one-time codes** is there on Android 15 and newer, and is up to you.
 4. If Android says a setting is **restricted** (Android 13 and newer, for apps that aren't from a store): open the app's info, tap the three dots at the top, choose **Allow restricted settings**, and try again.
 5. On Samsung, Xiaomi, Oppo and similar phones, also allow it to run in the background in their own battery settings.
 
@@ -1632,7 +1659,9 @@ Check everything in light and in dark.
 - [ ] Turn on "Lock position": dragging a card or a button doesn't move the widget and doesn't open the stack. Clicking and swiping still work. It's still locked after a restart, and the menu of the icon next to the clock can unlock it.
 - [ ] Two new messages from one person: one pop-up with the newer one.
 - [ ] Pop-ups wait under the pointer, and leave after 6 seconds without it.
-- [ ] A code message has a "Copy 123456" button, and it copies.
+- [ ] A code message has a "Copy 123456" button. It copies and says "Copied", in a pop-up, in a closed stack and in an open one.
+- [ ] Another program holds the clipboard: for a moment, the button still copies. For longer, it says "Try again", and works once the clipboard is free.
+- [ ] Give the phone a name: the status, the empty widget and the tooltip next to the clock use it, also after a restart and after "Reset all settings". Empty the field: the phone's own name is back. Connect another phone: it has its own name.
 - [ ] All 11 control center pages open, and each change shows at once.
 - [ ] Everything works with the keyboard alone.
 - [ ] Windows' animation effects off: nothing moves, everything still works.
@@ -1654,6 +1683,17 @@ Measured on a virtual Android 17 phone (API 37). The times are what to aim for.
 | Phone in deep sleep | stays connected, notification after 0.5 s |
 | Widget restarts while the phone sleeps | 2 to 7 s |
 | PC has a new address | found and connected after 2.5 s |
+
+**One-time codes on Android 15 and newer.** Use a real text message, which a virtual phone can receive with `adb emu sms send`. A test notification made with `adb` isn't hidden, so it proves nothing.
+
+| What | Expected |
+|---|---|
+| Step is off, or Android's question was answered with no | "Sensitive notification content hidden", no button |
+| Step is on | The code and its button |
+| After an update of the app, and after a restart of the phone | Still the code and its button |
+| Step turned off again | Hidden again |
+
+This was tried on a virtual phone with Android 17.
 
 **Forcing deep sleep** for a test:
 
@@ -1716,18 +1756,24 @@ Each of these really happened while building it, or was found while testing.
 15. **Phones stop the notification service** and don't start it again. Ask for it back with `requestRebind` whenever the screen turns on.
 16. **`sbn.groupKey` changes** when Android regroups notifications. Use the app's own group.
 17. **A VPN or mobile data takes the connection.** Bind the socket to the Wi-Fi network.
+18. **Real one-time codes never arrived** on Android 15 and newer, although test notifications with codes did. Android hides them from apps that aren't linked with a device (5.7).
 
 **Testing**
 
-18. **Posting test notifications as root** doesn't work on a virtual phone. Use `adb unroot` first.
-19. **A forgotten test copy of the widget** keeps running, and new copies close themselves. Check this first when a test behaves strangely.
-20. **Test next to someone's real widget** only with `--port`, `--data` and `--at`. Never clear or read real notifications in a test.
-21. **Two people or tools building this on one PC** end each other's widgets if they stop programs by name. Their tests then fail for no visible reason. Stop only your own copy, by its process id, and give each one its own `--port`.
+19. **Posting test notifications as root** doesn't work on a virtual phone. Use `adb unroot` first.
+20. **A forgotten test copy of the widget** keeps running, and new copies close themselves. Check this first when a test behaves strangely.
+21. **Test next to someone's real widget** only with `--port`, `--data` and `--at`. Never clear or read real notifications in a test.
+22. **Two people or tools building this on one PC** end each other's widgets if they stop programs by name. Their tests then fail for no visible reason. Stop only your own copy, by its process id, and give each one its own `--port`.
 
 **Installing**
 
-22. **"Delete when it ends" doesn't work for a running program.** The uninstaller's copy stayed in the temporary folder. A hidden command line that waits for the end works.
-23. **Tests that click by position** missed buttons twice, because the card is centered and every page has its own height. Look at a picture of the page first, or press the buttons by name.
+23. **"Delete when it ends" doesn't work for a running program.** The uninstaller's copy stayed in the temporary folder. A hidden command line that waits for the end works.
+24. **Tests that click by position** missed buttons twice, because the card is centered and every page has its own height. Look at a picture of the page first, or press the buttons by name.
+
+**Copying**
+
+25. **A button without an answer looks broken.** The code was copied, but nothing on the card said so. And when another program was using the clipboard, nothing was copied and nothing said that either.
+26. **Tests of the clipboard** overwrite what the user has copied. Run them in a window station of their own, which has its own clipboard.
 
 ---
 
@@ -1735,8 +1781,8 @@ Each of these really happened while building it, or was found while testing.
 
 - Answering messages from the PC.
 - A signed setup program. Without a certificate (they cost money every year), Windows warns on other PCs before it starts.
-- A phone app signed for release (the APK uses a test key). Change this before many people have it, because the key can't be changed later without uninstalling (5.9).
 - Updates that arrive by themselves. For now, people start the newer setup program.
+- Tests of the step for one-time codes on real phones of different makers.
 - Tests with several screens, high contrast, a real touchpad, a real screen reader and Windows 10.
 - More than one phone at a time.
 

@@ -135,6 +135,23 @@ impl Popups {
         }
     }
 
+    /// The button on this pop-up says whether its code was copied.
+    pub fn set_copied(&mut self, key: &str, worked: bool) {
+        for popup in self.shown.iter_mut().filter(|p| p.view.key == key) {
+            popup.view.copied = Some(worked);
+        }
+        self.arrange();
+    }
+
+    /// Pop-ups whose code was copied leave. The others can be pressed again.
+    pub fn forget_copied(&mut self) {
+        self.shown.retain(|p| p.view.copied != Some(true));
+        for popup in &mut self.shown {
+            popup.view.copied = None;
+        }
+        self.arrange();
+    }
+
     pub fn remove_all(&mut self) {
         self.shown.clear();
         self.arrange();
