@@ -47,7 +47,12 @@ jobs:
 
       - name: Run the tests
         working-directory: windows
-        run: cargo test --locked
+        # The names of failed tests also go to the page of the build, where everybody can see them.
+        run: |
+          cargo test --locked | Tee-Object -Variable lines
+          $code = $LASTEXITCODE
+          $lines | Select-String '^test .* FAILED$|panicked at' | ForEach-Object { "::error::$_" }
+          exit $code
 
       - name: Show what was built
         run: Get-ChildItem dist | Get-FileHash | Format-Table -AutoSize @{ Name = 'File'; Expression = { Split-Path $_.Path -Leaf } }, Hash

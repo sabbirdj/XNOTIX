@@ -7,6 +7,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Media::Audio::*;
+use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::LibraryLoader::*;
@@ -35,6 +36,29 @@ pub fn known_folder(id: &GUID) -> PathBuf {
         CoTaskMemFree(Some(path.0 as *const _));
         PathBuf::from(text)
     }
+}
+
+/// The same folder can have two names, such as RUNNER~1 and runneradmin. This gives the long one, also for
+/// files that aren't there yet, or not anymore.
+fn long_path(path: &Path) -> PathBuf {
+    for part in path.ancestors() {
+        let mut long = [0u16; 1024];
+        let length = unsafe { GetLongPathNameW(PCWSTR(wide(&part.to_string_lossy()).as_ptr()), Some(&mut long)) } as usize;
+        if (1..long.len()).contains(&length) {
+            return PathBuf::from(from_wide(&long)).join(path.strip_prefix(part).unwrap_or(Path::new(""))).components().collect();
+        }
+    }
+    path.into()
+}
+
+pub fn is_same(one: &Path, other: &Path) -> bool {
+    let text = |path: &Path| long_path(path).to_string_lossy().to_lowercase();
+    one == other || text(one) == text(other)
+}
+
+/// Whether a command line, such as one that starts with Windows, starts this program.
+pub fn starts(command: &str, exe: &Path) -> bool {
+    command.strip_prefix('"').and_then(|rest| rest.split('"').next()).is_some_and(|program| is_same(Path::new(program), exe))
 }
 
 // The running widget
@@ -385,6 +409,24 @@ mod tests {
         assert_eq!(relative_time(now - 5 * 60_000, now), "5m ago");
         assert!(relative_time(now - 10 * 86_400_000, now).len() >= 5);
         assert!(!time_of_day(23 * 60).is_empty());
+    }
+
+    #[test]
+    fn knows_both_names_of_a_folder() {
+        let folder = std::env::temp_dir().join(format!("xnotix with a long name {}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut short = [0u16; 1024];
+        unsafe { GetShortPathNameW(PCWSTR(wide(&folder.to_string_lossy()).as_ptr()), Some(&mut short)) };
+        // Some drives don't make short names. Then both are the same.
+        let short = PathBuf::from(from_wide(&short));
+        for file in ["", "missing.exe", r"not\there.exe"] {
+            assert!(is_same(&short.join(file), &folder.join(file)), "{} {file}", short.display());
+        }
+        assert!(!is_same(&short.join("one.exe"), &folder.join("other.exe")));
+        let exe = folder.join("XNOTIX.exe");
+        assert!(starts(&format!("\"{}\" --hidden", short.join("xnotix.EXE").display()), &exe));
+        assert!(!starts(&format!("\"{}.old\"", exe.display()), &exe) && !starts("", &exe));
+        std::fs::remove_dir(&folder).unwrap();
     }
 
     #[test]

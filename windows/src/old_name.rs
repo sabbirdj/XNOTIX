@@ -94,8 +94,7 @@ impl OldPlaces {
             }
         }
         // Another copy may have set itself to start with Windows.
-        let ours = format!("\"{}\"", exe.display()).to_lowercase();
-        if win::registry_text(&self.run_key, NAME).is_some_and(|command| command.to_lowercase().starts_with(&ours)) {
+        if win::registry_text(&self.run_key, NAME).is_some_and(|command| win::starts(&command, &exe)) {
             win::set_registry_text(&self.run_key, NAME, None);
         }
         win::remove_registry_key(&self.entry_key);

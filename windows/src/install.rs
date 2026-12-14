@@ -281,11 +281,7 @@ pub fn leads_to(file: &Path, exe: &Path) -> bool {
         link.cast::<IPersistFile>()?.Load(PCWSTR(file.as_ptr()), STGM_READ)?;
         link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
     };
-    read().is_ok() && is_same(&from_wide(&target), exe)
-}
-
-fn is_same(path: &str, other: &Path) -> bool {
-    path.to_lowercase() == other.to_string_lossy().to_lowercase()
+    read().is_ok() && win::is_same(Path::new(&from_wide(&target)), exe)
 }
 
 fn from_wide(text: &[u16]) -> String {
@@ -380,8 +376,7 @@ pub fn remove(places: &Places, with_data: bool, owner: HWND, tell: &dyn Fn(Step)
         }
     }
     // Another copy of the widget may have set itself to start with Windows.
-    let ours = format!("\"{}\"", exe.display()).to_lowercase();
-    if win::registry_text(&places.run_key, RUN_NAME).is_some_and(|command| command.to_lowercase().starts_with(&ours)) {
+    if win::registry_text(&places.run_key, RUN_NAME).is_some_and(|command| win::starts(&command, &exe)) {
         win::set_registry_text(&places.run_key, RUN_NAME, None);
     }
     win::remove_registry_key(&places.entry_key);
@@ -400,7 +395,7 @@ const COPY: &str = "xnotix-uninstall-";
 /// Returns false if this already is the copy.
 pub fn continue_elsewhere(places: &Places, arguments: &[String]) -> bool {
     let Ok(here) = std::env::current_exe() else { return false };
-    if !is_same(&here.to_string_lossy(), &places.exe()) {
+    if !win::is_same(&here, &places.exe()) {
         return false;
     }
     let copy = std::env::temp_dir().join(format!("{COPY}{}.exe", std::process::id()));

@@ -3,7 +3,7 @@
 
 use crate::old_name::OldPlaces;
 use crate::phone::DEFAULT_PORT;
-use crate::win::wide;
+use crate::win::{is_same, wide};
 use std::path::Path;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::WindowsFirewall::*;
@@ -25,7 +25,9 @@ pub enum Answer {
 
 /// Every rule for this program, including those Windows made when it asked about the network.
 fn rules_for(all: &INetFwRules, exe: &Path) -> Result<Vec<INetFwRule>> {
-    let wanted = exe.to_string_lossy().to_lowercase();
+    // Most rules are for other programs, and the name alone says so.
+    let file = exe.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    let wanted = |path: String| path.to_lowercase().ends_with(&file) && is_same(Path::new(&path), exe);
     let mut found = vec![];
     unsafe {
         let list: IEnumVARIANT = all._NewEnum()?.cast()?;
@@ -37,7 +39,7 @@ fn rules_for(all: &INetFwRules, exe: &Path) -> Result<Vec<INetFwRule>> {
             let rule = item[0].Anonymous.Anonymous.Anonymous.pdispVal.as_ref().and_then(|r| r.cast::<INetFwRule>().ok());
             let _ = VariantClear(&mut item[0]);
             let Some(rule) = rule else { continue };
-            if rule.ApplicationName().is_ok_and(|name| String::from_utf16_lossy(&name).to_lowercase() == wanted) {
+            if rule.ApplicationName().is_ok_and(|name| wanted(String::from_utf16_lossy(&name))) {
                 found.push(rule);
             }
         }

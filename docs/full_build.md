@@ -1230,6 +1230,8 @@ The first page also says the version and the needed space at the bottom, in size
 5. Delete the shortcuts and the "Start with Windows" entry, but only if they lead to this copy. Then the entry in the list of installed apps, and the settings if that was chosen.
 6. As the last thing, the copy starts a hidden command line that tries once a second, up to 15 times, to delete the copy. Use only the file name there, with the temporary folder as the working folder, so nothing in a path can be misread.
 
+**Does it lead to this copy?** Windows can write the same folder in two ways, such as `RUNNER~1` and `runneradmin`. Turn both paths into the long form before comparing them: for the shortcuts, the start with Windows, and the firewall's rules. A file that's already deleted has no long form, so use the nearest folder that still exists and add the rest.
+
 ### Options
 
 | Option | Meaning |
@@ -1650,7 +1652,7 @@ A workflow builds everything on a clean Windows machine at GitHub, for every cha
 2. Get the Kotlin compiler 2.3.10 from its own release page, and stop if its SHA-256 isn't the known one. Java 21, the Android SDK and Rust's installer are already on GitHub's machine.
 3. Build the phone app (5.9).
 4. Switch Rust to the host from 2.1, and build the widget and the setup program (3.21).
-5. Run the widget's tests.
+5. Run the widget's tests. The names of failed ones also show on the build's own page, because only people who are signed in can read the whole log.
 6. Keep both files for 14 days, so anybody can look at them.
 
 The workflow may only read the project. It uses GitHub's own actions and no others. There's no signing key on GitHub: the phone app from there has a test key, so it's for trying out and not for giving to others.
@@ -1878,11 +1880,12 @@ Each of these really happened while building it, or was found while testing.
 25. **A new name is more than a search and replace.** The program and the phone app had different file names before and the same one afterwards, only with another ending. Both were then written to the same temporary file. The test that installs into an empty folder found it.
 
 26. **The published project couldn't be built by anybody else.** One part of Rust had been added by hand long before, so it always worked on the PC where it was written, and nowhere else. Build once on a clean machine, or with a copy of the tools that has nothing extra.
+27. **The setup program didn't know its own shortcut** when the folder was written in its short form. It would have stayed behind after removing. The first build on GitHub's machine found it, because its temporary folder has a short name.
 
 **Copying**
 
-27. **A button without an answer looks broken.** The code was copied, but nothing on the card said so. And when another program was using the clipboard, nothing was copied and nothing said that either.
-28. **Tests of the clipboard** overwrite what the user has copied. Run them in a window station of their own, which has its own clipboard.
+28. **A button without an answer looks broken.** The code was copied, but nothing on the card said so. And when another program was using the clipboard, nothing was copied and nothing said that either.
+29. **Tests of the clipboard** overwrite what the user has copied. Run them in a window station of their own, which has its own clipboard.
 
 ---
 
