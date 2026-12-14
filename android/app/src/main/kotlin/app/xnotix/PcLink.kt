@@ -125,6 +125,7 @@ class PcLink(private val service: PhoneNotificationService) {
             else -> outgoing.add(CHECK)
         }
         setAlarm()
+        Updates.checkDaily(service)
     }
 
     private fun stayConnected() {

@@ -9,10 +9,13 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
+import android.text.SpannableString
+import android.text.style.LeadingMarginSpan
 import android.transition.AutoTransition
 import android.transition.TransitionManager
 import android.view.Gravity
@@ -22,6 +25,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.IOException
@@ -38,6 +42,17 @@ class MainActivity : Activity() {
     private lateinit var stayConnected: StepRow
     private lateinit var battery: StepRow
     private var codes: StepRow? = null
+    private lateinit var updates: StepRow
+    private lateinit var newVersion: View
+    private lateinit var newTitle: TextView
+    private lateinit var newText: TextView
+    private lateinit var newNotes: TextView
+    private lateinit var newProgress: ProgressBar
+    private lateinit var update: View
+    private lateinit var checked: TextView
+    private lateinit var checkNow: View
+    /** The user is in Android's settings, to allow installing. */
+    private var isAllowing = false
     private lateinit var restricted: View
     private lateinit var pcName: TextView
     private lateinit var pcAddress: TextView
@@ -61,12 +76,15 @@ class MainActivity : Activity() {
                 isAccessibilityHeading = true
             }, top = 20)
             add(statusCard(), top = 16)
+            newVersion = newVersionCard()
+            add(newVersion, top = 12)
             add(heading("Setup"), top = 26)
             add(setupCard(), top = 8)
             restricted = restrictedNote()
             add(restricted, top = 10)
             add(heading("Your PC"), top = 26)
             add(pcCard(), top = 8)
+            add(versionLine(), top = 22)
         }
         Pairing.load(this)?.let(::fill)
 
@@ -96,11 +114,17 @@ class MainActivity : Activity() {
         super.onResume()
         PhoneNotificationService.ensureRunning(this)
         LinkStatus.onChange = ::refresh
+        Updates.onChange = ::refresh
+        Updates.checkDaily(this)
+        if (isAllowing && packageManager.canRequestPackageInstalls()) Updates.install(this)
+        isAllowing = false
+        if (Updates.state == Updates.State.ASKING) page.postDelayed(Updates::stopWaiting, 3000)
         refresh()
     }
 
     override fun onPause() {
         LinkStatus.onChange = null
+        Updates.onChange = null
         super.onPause()
     }
 
@@ -146,6 +170,35 @@ class MainActivity : Activity() {
             addLine()
             codes = StepRow(context, R.drawable.ic_key, TEAL, "Show one-time codes") { askForCodes() }.also { add(it) }
         }
+        addLine()
+        updates = StepRow(context, R.drawable.ic_update, BLUE, "Look for updates") { askForUpdates() }
+        add(updates)
+    }
+
+    /** Only shows when there's a new version. */
+    private fun newVersionCard() = card().apply {
+        setPadding(dp(20), dp(18), dp(20), dp(18))
+        newTitle = label("", 18f, isBold = true).apply { isAccessibilityHeading = true }
+        newText = label("", 14f, R.color.text_secondary).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        newNotes = label("", 14f)
+        newProgress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
+        update = button("Update", isMain = true, icon = R.drawable.ic_update, onClick = ::installUpdate)
+        add(newTitle)
+        add(newText, top = 2)
+        add(newNotes, top = 12)
+        add(newProgress, top = 14)
+        add(update, top = 16)
+    }
+
+    /** The version at the end of the page, and a button that looks for a newer one. */
+    private fun versionLine() = column().apply {
+        checked = label("", 13f, R.color.text_secondary).apply {
+            gravity = Gravity.CENTER
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        add(checked)
+        checkNow = textButton("Check for updates") { Updates.check(context, byHand = true) }
+        add(checkNow, width = WRAP_CONTENT, gravity = Gravity.CENTER_HORIZONTAL)
     }
 
     private fun restrictedNote() = column().apply {
@@ -253,6 +306,9 @@ class MainActivity : Activity() {
         battery.show(isUnlimited, if (isUnlimited) "No battery limit" else "Android may pause the app when the screen is off")
         val showsCodes = CodeAccess.isOn(this)
         codes?.show(showsCodes, if (showsCodes) "Messages with codes show on your PC" else "Android hides messages with codes from this app")
+        val looks = Updates.isOn(this)
+        updates.show(looks, if (looks) "Once a day, at ${Updates.WEBSITE}" else "The app can tell you about new versions")
+        refreshUpdates()
         restricted.visibility = if (hasAccess && staysConnected) View.GONE else View.VISIBLE
 
         pcName.text = LinkStatus.pcName.ifEmpty { if (pairing == null) "No PC yet" else "Your PC" }
@@ -280,6 +336,48 @@ class MainActivity : Activity() {
         }
         if (isConnected) result.visibility = View.GONE // The top of the page says it now.
         tryNow.visibility = if (pairing != null && hasAccess && !isConnected) View.VISIBLE else View.GONE
+    }
+
+    private fun refreshUpdates() {
+        val newest = Updates.newest(this)
+        val state = Updates.state
+        val own = Updates.ownVersion(this)
+        val isBusy = state == Updates.State.LOADING || state == Updates.State.ASKING
+        newVersion.visibility = if (newest == null) View.GONE else View.VISIBLE
+        if (newest != null) {
+            newTitle.text = "XNOTIX ${newest.version} is here"
+            newText.text = when (state) {
+                Updates.State.LOADING -> "Getting it… ${Updates.percent}% of ${newest.megabytes}"
+                Updates.State.ASKING -> "Android asks you now. The app closes while it updates."
+                Updates.State.FAILED -> Updates.problem
+                else -> "You have $own. The new one is ${newest.megabytes}."
+            }
+            newNotes.text = withBullets(newest.notes)
+            newNotes.visibility = if (newest.notes.isEmpty()) View.GONE else View.VISIBLE
+            newProgress.visibility = if (isBusy) View.VISIBLE else View.GONE
+            newProgress.isIndeterminate = state == Updates.State.ASKING
+            newProgress.progress = Updates.percent
+            update.visibility = if (isBusy) View.GONE else View.VISIBLE
+        }
+        checked.text = when {
+            state == Updates.State.CHECKING -> "Looking for a new version…"
+            newest != null -> "XNOTIX $own"
+            state == Updates.State.NEWEST -> "XNOTIX $own is the newest version."
+            state == Updates.State.FAILED -> Updates.problem
+            else -> "XNOTIX $own"
+        }
+        checkNow.visibility = if (newest == null && state != Updates.State.CHECKING) View.VISIBLE else View.INVISIBLE
+    }
+
+    /** Lines after the first one start under the text, not under the bullet. */
+    private fun withBullets(notes: String) = SpannableString(notes).apply {
+        var start = 0
+        for (line in notes.split('\n')) {
+            if (line.startsWith("•")) {
+                setSpan(LeadingMarginSpan.Standard(0, newNotes.paint.measureText("•  ").toInt()), start, start + line.length, 0)
+            }
+            start += line.length + 1
+        }
     }
 
     private fun show(icon: Int, color: Int, title: String, text: String, spreads: Boolean = false) {
@@ -356,6 +454,53 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    private fun askForUpdates() {
+        val dialog = AlertDialog.Builder(this).setTitle("Look for updates")
+        if (Updates.isOn(this)) {
+            dialog.setMessage("XNOTIX asks ${Updates.WEBSITE} once a day whether there's a new version. If you turn this off, you can still tap Check for updates.")
+                .setPositiveButton("Keep it on", null)
+                .setNegativeButton("Turn off") { _, _ ->
+                    Updates.setOn(this, false)
+                    refresh()
+                }
+        } else {
+            dialog.setMessage(
+                "XNOTIX can ask ${Updates.WEBSITE} once a day whether there's a new version. It sends only the version " +
+                    "you have, and nothing about you, your phone or your notifications.\n\n" +
+                    "When there is one, XNOTIX tells you. You always decide whether to install it.",
+            )
+                .setPositiveButton("Yes, once a day") { _, _ ->
+                    Updates.setOn(this, true)
+                    // To say that there's a new version while this page isn't open.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), FOR_UPDATES)
+                    }
+                    Updates.checkDaily(this)
+                    refresh()
+                }
+                .setNegativeButton("Not now", null)
+        }
+        dialog.show()
+    }
+
+    private fun installUpdate() {
+        if (packageManager.canRequestPackageInstalls()) return Updates.install(this)
+        AlertDialog.Builder(this)
+            .setTitle("Allow updates")
+            .setMessage(
+                "Android asks once whether XNOTIX may install apps. It uses that only for its own new versions.\n\n" +
+                    "Turn it on on the next screen and come back. Android then asks before it installs anything.",
+            )
+            .setPositiveButton("Continue") { _, _ ->
+                isAllowing = true
+                open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
     private fun sayCodesFailed() {
         if (isFinishing || isDestroyed) return
         AlertDialog.Builder(this)
@@ -375,6 +520,7 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<String>, results: IntArray) {
+        if (request == FOR_UPDATES) return // Without it, the new version still shows on this page.
         if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             scan()
         } else {
@@ -388,7 +534,7 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startActivityForResult(Intent(this, ScanActivity::class.java), 0)
         } else {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), 0)
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), FOR_SCANNING)
         }
     }
 
@@ -435,6 +581,8 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        const val FOR_SCANNING = 0
+        const val FOR_UPDATES = 1
         const val BLUE = 0xFF0A6ED1.toInt()
         const val GREEN = 0xFF23813C.toInt()
         const val ORANGE = 0xFFC85A00.toInt()

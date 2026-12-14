@@ -3,10 +3,12 @@
 use crate::card::{CardView, Face};
 use crate::gfx::{Canvas, Color, Font, Picture, Rect, TextStyle, fade, text};
 use crate::glass::{Look, Panes, draw_switch};
+use crate::install::{VERSION, WEBSITE};
 use crate::settings::*;
 use crate::spot::{Hit, Spot, State};
 use crate::spring::Spring;
 use crate::stage::Stage;
+use crate::update::{self, Line, Release};
 use crate::win;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -29,10 +31,11 @@ pub enum Page {
     Rules,
     History,
     Widget,
+    Updates,
 }
 
 /// Name, icon and the color behind it.
-pub const PAGES: [(Page, &str, char, Color); 12] = [
+pub const PAGES: [(Page, &str, char, Color); 13] = [
     (Page::Overview, "Overview", '\u{E80F}', 0xFF0A78E6),
     (Page::PopupPlace, "Pop-up position", '\u{E7F4}', 0xFF5856D6),
     (Page::StackPlace, "Stack position", '\u{E81E}', 0xFF8F6A3E),
@@ -45,6 +48,7 @@ pub const PAGES: [(Page, &str, char, Color); 12] = [
     (Page::Rules, "Rules", '\u{E71C}', 0xFF0E7C86),
     (Page::History, "History", '\u{E81C}', 0xFF6D6D72),
     (Page::Widget, "Widget and system", '\u{E713}', 0xFF6D6D72),
+    (Page::Updates, "Updates", '\u{E895}', 0xFF2F7D4F),
 ];
 
 pub enum Value {
@@ -77,6 +81,10 @@ pub enum Act {
     RemoveRule(usize),
     CopyHistory(usize),
     ClearHistory,
+    OpenUpdates,
+    CheckUpdates,
+    InstallUpdate,
+    OpenWebsite,
     Reset,
     Quit,
 }
@@ -101,6 +109,8 @@ pub enum Kind {
     Link(String, Act),
     Sample,
     Status(Color),
+    /// How far something is, from 0 to 1.
+    Progress(f64),
 }
 
 pub struct Row {
@@ -204,6 +214,12 @@ pub struct Facts<'a> {
     pub icons: HashMap<String, Rc<Picture>>,
     pub history: &'a [HistoryEntry],
     pub memory: String,
+    pub update: update::State,
+    pub update_color: Color,
+    /// The newer version that the website has.
+    pub newest: Option<&'a Release>,
+    /// This is the installed widget, so it can be replaced.
+    pub can_install: bool,
 }
 
 const OVERLAP: &str = "Both are in the same place now, so pop-ups cover the stack. Move one of them.";
@@ -240,6 +256,10 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
                 buttons(&[("Show a test pop-up", Act::Preview), ("Show three", Act::PreviewMany)]),
                 heading("Phone"),
             ];
+            if let Some(newest) = facts.newest {
+                let link = Kind::Link(String::new(), Act::OpenUpdates);
+                rows.insert(1, Row::new(format!("XNOTIX {} is here", newest.version), link).note("Click to see what's new."));
+            }
             rows.extend(phone_name(s));
             rows.push(buttons(&[("Pair a phone", Act::Pair), ("Show the widget", Act::ShowWidget)]));
             rows.push(note(&facts.memory));
@@ -529,6 +549,57 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
                 note("Resetting keeps your phone paired, and its name."),
             ]
         }
+        Page::Updates => {
+            let status = |label: String, note: String| Row::new(label, Kind::Status(facts.update_color)).note(note);
+            let checked = match s.update_checked {
+                0 => "Nobody has looked for a newer one yet.".to_owned(),
+                time => format!("Last checked: {}", win::relative_time(time, win::now())),
+            };
+            let ask = buttons(&[("Check now", Act::CheckUpdates), ("Open the website", Act::OpenWebsite)]);
+            let mut rows = match (facts.update, facts.newest) {
+                (update::State::Checking, _) => vec![status("Looking for a new version…".into(), format!("Asking {WEBSITE}."))],
+                (update::State::Loading(part), Some(newest)) => {
+                    vec![Row::new(format!("Getting XNOTIX {}", newest.version), Kind::Progress(part)).note(format!("{:.0}% of {}", part * 100.0, newest.megabytes()))]
+                }
+                (update::State::Starting, _) => vec![status("Starting the update…".into(), "The widget closes for a moment and comes back.".into())],
+                (update::State::Failed(problem), _) => {
+                    let again = if facts.newest.is_some() && facts.can_install { Act::InstallUpdate } else { Act::CheckUpdates };
+                    vec![
+                        status("That didn't work".into(), format!("You still have version {VERSION}.")),
+                        buttons(&[("Try again", again), ("Open the website", Act::OpenWebsite)]),
+                        note(problem.text()),
+                    ]
+                }
+                (_, Some(newest)) => {
+                    let what = status(format!("XNOTIX {} is here", newest.version), format!("You have {VERSION}. The new one is {}.", newest.megabytes()));
+                    if facts.can_install {
+                        vec![what, buttons(&[("Install it", Act::InstallUpdate), ("Open the website", Act::OpenWebsite)])]
+                    } else {
+                        vec![what, buttons(&[("Open the website", Act::OpenWebsite)]), note("This copy isn't the installed one, so it can't replace itself.")]
+                    }
+                }
+                (update::State::Newest, None) => vec![status("You have the newest version".into(), format!("XNOTIX {VERSION}. {checked}")), ask],
+                _ => vec![status(format!("You have XNOTIX {VERSION}"), checked), ask],
+            };
+            if let Some(newest) = facts.newest {
+                const TITLE: &str = "What's new";
+                let lines = update::lines(&newest.notes);
+                if !lines.is_empty() {
+                    rows.push(heading(TITLE));
+                }
+                rows.extend(lines.iter().filter(|l| !matches!(l, Line::Heading(text) if text == TITLE)).map(|line| match line {
+                    Line::Heading(text) => heading(text),
+                    Line::Text(text) => note(text),
+                }));
+            }
+            rows.extend([
+                heading("By itself"),
+                switch("Look for updates once a day", s.check_updates == Some(true), |s, on| s.check_updates = Some(on))
+                    .note(format!("Asks {WEBSITE}. It sends only the version you have. You always decide whether to install something.")),
+                note("XNOTIX only opens new versions that carry the signature of its makers."),
+            ]);
+            rows
+        }
     }
 }
 
@@ -546,6 +617,8 @@ pub struct Control {
     pub sliding: Option<usize>,
     /// Reset and Quit ask once more.
     pub asking: Option<(usize, usize)>,
+    /// There's a newer version, so that page gets a dot.
+    pub has_update: bool,
     scroll: Spring,
     height: f32,
     edits: Vec<Edit>,
@@ -570,6 +643,7 @@ impl Control {
             rows: vec![],
             sliding: None,
             asking: None,
+            has_update: false,
             scroll: Spring::new(0.0).calm().response(0.25),
             height: 0.0,
             edits: vec![],
@@ -692,6 +766,7 @@ impl Control {
                             height = 48.0;
                         }
                         Kind::Status(_) => height = 64.0,
+                        Kind::Progress(_) => height = 74.0,
                         _ => {}
                     }
                     row.rect = Rect::new(x, y, width, height);
@@ -751,7 +826,10 @@ impl Control {
         let mut spots: Vec<Spot> = PAGES
             .iter()
             .enumerate()
-            .map(|(i, (page, name, ..))| Spot { state: State::Choice(*page == self.page), ..Spot::button(Hit::Page(i), nav_rect(i), *name) })
+            .map(|(i, (page, name, ..))| {
+                let name = if *page == Page::Updates && self.has_update { "Updates. There's a new version.".into() } else { name.to_string() };
+                Spot { state: State::Choice(*page == self.page), ..Spot::button(Hit::Page(i), nav_rect(i), name) }
+            })
             .collect();
         for (index, row) in self.rows.iter().enumerate() {
             let mut add = |part: usize, rect: Rect, name: String, state: State| {
@@ -762,7 +840,7 @@ impl Control {
             };
             let full = if row.note.is_empty() { row.label.clone() } else { format!("{}. {}", row.label, row.note) };
             match &row.kind {
-                Kind::Heading | Kind::Note | Kind::Status(_) => {
+                Kind::Heading | Kind::Note | Kind::Status(_) | Kind::Progress(_) => {
                     if !row.label.is_empty() {
                         add(0, row.rect, full, State::Text);
                     }
@@ -822,7 +900,7 @@ impl Control {
         }
         let hover = self.stage.hover.clone();
         let focus = self.stage.focus.as_ref().filter(|_| self.stage.shows_focus).and_then(|f| self.stage.spot(f)).cloned();
-        let (rows, switches, page, asking) = (&self.rows, &self.switches, self.page, self.asking);
+        let (rows, switches, page, asking, has_update) = (&self.rows, &self.switches, self.page, self.asking, self.has_update);
         let (width, height, content) = (self.stage.width(), self.stage.height(), self.content());
         let colors = look.colors;
         self.stage.draw(look, |canvas, panes| {
@@ -872,6 +950,9 @@ impl Control {
                 let font = if is_selected { Font::Bold } else { Font::Normal };
                 let label = text(name, TextStyle::one(font, 13.5), rect.w - 46.0);
                 canvas.text(&label, rect.x + 41.0, rect.y + (rect.h - label.h) / 2.0, colors.text);
+                if *p == Page::Updates && has_update {
+                    canvas.circle(rect.right() - 16.0, rect.y + rect.h / 2.0, 4.0, colors.accent);
+                }
             }
             if let Some(spot) = &focus {
                 canvas.stroke(spot.rect.grow(2.0), (spot.rect.h / 2.0 + 2.0).min(12.0), 2.0, colors.accent);
@@ -1023,6 +1104,15 @@ fn draw_row(
             canvas.text(&text(&row.note, TextStyle::one(Font::Normal, 12.5), rect.w - 60.0), rect.x + 42.0, rect.y + 35.0, colors.text_secondary);
             return;
         }
+        Kind::Progress(part) => {
+            let note = text(&row.note, TextStyle::one(Font::Normal, 12.5), 200.0);
+            canvas.text(&text(&row.label, TextStyle::one(Font::Bold, 15.0), rect.w - 48.0 - note.w), rect.x + 16.0, rect.y + 14.0, colors.text);
+            canvas.text(&note, rect.right() - 16.0 - note.w, rect.y + 16.0, colors.text_secondary);
+            let track = Rect::new(rect.x + 16.0, rect.y + 46.0, rect.w - 32.0, 6.0);
+            canvas.fill(track, 3.0, colors.control_hover);
+            canvas.fill(Rect::new(track.x, track.y, (track.w * part.clamp(0.0, 1.0) as f32).max(6.0), track.h), 3.0, colors.accent);
+            return;
+        }
         _ => {}
     }
 
@@ -1141,11 +1231,15 @@ fn draw_row(
             canvas.stroke(part(0), 8.0, 1.0, colors.line);
         }
         Kind::Buttons(list) => {
-            for (i, (label, _)) in list.iter().enumerate() {
+            for (i, (label, act)) in list.iter().enumerate() {
                 let asks = asking == Some((index, i));
-                canvas.fill(part(i), 9.0, if asks { colors.attention } else if is_hot(i) { colors.control_hover } else { colors.control });
+                let is_main = *act == Act::InstallUpdate;
+                canvas.fill(part(i), 9.0, if asks { colors.attention } else if is_main { colors.accent } else if is_hot(i) { colors.control_hover } else { colors.control });
+                if is_main && is_hot(i) {
+                    canvas.fill(part(i), 9.0, 0x1FFFFFFF);
+                }
                 let label = if asks { "Click again to confirm" } else { label };
-                canvas.text_centered(&text(label, TextStyle::one(Font::Bold, 13.0), part(i).w), part(i), if asks { on_accent } else { colors.text });
+                canvas.text_centered(&text(label, TextStyle::one(Font::Bold, 13.0), part(i).w), part(i), if asks || is_main { on_accent } else { colors.text });
             }
         }
         Kind::Link(value, act) => {
@@ -1153,7 +1247,7 @@ fn draw_row(
                 canvas.fill(rect, 10.0, fade(colors.control, 0.4));
             }
             let value = text(value, TextStyle::one(Font::Normal, 12.5), 120.0);
-            let has_arrow = matches!(act, Act::OpenApp(_));
+            let has_arrow = matches!(act, Act::OpenApp(_) | Act::OpenUpdates);
             let right = rect.right() - if has_arrow { 34.0 } else { 16.0 };
             let y = if row.note.is_empty() { rect.y + (rect.h - value.h) / 2.0 } else { rect.y + 9.0 };
             canvas.text(&value, right - value.w, y, colors.text_secondary);

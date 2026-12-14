@@ -82,6 +82,42 @@ fn info(nonce: &[u8], tag: &[u8], label: &[u8]) -> BCRYPT_AUTHENTICATED_CIPHER_M
     }
 }
 
+/// Whether this RSA key signed the hash, with PSS and SHA-256. The key is only its modulus, because practically
+/// every key has the same exponent.
+pub fn is_signed(modulus: &[u8], hash: &[u8; 32], signature: &[u8]) -> bool {
+    const EXPONENT: [u8; 3] = [1, 0, 1];
+    let head = [BCRYPT_RSAPUBLIC_MAGIC.0, modulus.len() as u32 * 8, EXPONENT.len() as u32, modulus.len() as u32, 0, 0];
+    let blob: Vec<u8> = head.iter().flat_map(|n| n.to_le_bytes()).chain(EXPONENT).chain(modulus.iter().copied()).collect();
+    let padding = BCRYPT_PSS_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM, cbSalt: 32 };
+    let mut key = BCRYPT_KEY_HANDLE::default();
+    unsafe {
+        if BCryptImportKeyPair(BCRYPT_RSA_ALG_HANDLE, None, BCRYPT_RSAPUBLIC_BLOB, &mut key, &blob, 0).is_err() {
+            return false;
+        }
+        let result = BCryptVerifySignature(key, Some(&padding as *const _ as *const _), hash, signature, BCRYPT_PAD_PSS);
+        let _ = BCryptDestroyKey(key);
+        result.is_ok()
+    }
+}
+
+/// A key that only lives for one test: its modulus, and a function that signs a hash with it.
+#[cfg(test)]
+pub fn test_signer() -> (Vec<u8>, impl Fn(&[u8; 32]) -> Vec<u8>) {
+    let (mut key, mut blob, mut size) = (BCRYPT_KEY_HANDLE::default(), vec![0; 1024], 0);
+    unsafe {
+        BCryptGenerateKeyPair(BCRYPT_RSA_ALG_HANDLE, &mut key, 2048, 0).ok().unwrap();
+        BCryptFinalizeKeyPair(key, 0).ok().unwrap();
+        BCryptExportKey(key, None, BCRYPT_RSAPUBLIC_BLOB, Some(&mut blob), &mut size, 0).ok().unwrap();
+    }
+    let modulus = blob[size as usize - 256..size as usize].to_vec();
+    (modulus, move |hash| {
+        let padding = BCRYPT_PSS_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM, cbSalt: 32 };
+        let (mut signature, mut size) = (vec![0; 256], 0);
+        unsafe { BCryptSignHash(key, Some(&padding as *const _ as *const _), hash, Some(&mut signature), &mut size, BCRYPT_PAD_PSS) }.ok().unwrap();
+        signature
+    })
+}
+
 /// Encrypts something so that only this Windows user can read it.
 pub fn protect(data: &[u8]) -> Option<Vec<u8>> {
     convert(data, |input, output| unsafe { CryptProtectData(input, PCWSTR::null(), None, None, None, 0, output) })
@@ -134,6 +170,17 @@ mod tests {
         assert!(key.open(&data, b"label").is_none());
         assert!(key.open(&[0; 5], b"label").is_none());
         assert_eq!(key.open(&key.seal(b"", b""), b"").unwrap(), b"");
+    }
+
+    #[test]
+    fn signatures_belong_to_one_key_and_one_text() {
+        let ((key, sign), (other, _)) = (test_signer(), test_signer());
+        let mut signature = sign(&sha256(b"hello"));
+        assert!(is_signed(&key, &sha256(b"hello"), &signature));
+        assert!(!is_signed(&key, &sha256(b"hallo"), &signature) && !is_signed(&other, &sha256(b"hello"), &signature));
+        assert!(!is_signed(&key, &sha256(b"hello"), &signature[1..]) && !is_signed(&[], &sha256(b"hello"), &signature));
+        signature[7] ^= 1;
+        assert!(!is_signed(&key, &sha256(b"hello"), &signature));
     }
 
     #[test]

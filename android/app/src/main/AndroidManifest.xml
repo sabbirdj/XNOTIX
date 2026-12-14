@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.xnotix"
-    android:versionCode="10"
-    android:versionName="1.0.0">
+    android:versionCode="11"
+    android:versionName="1.1.0">
 
     <uses-sdk
         android:minSdkVersion="29"
@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- For showing one-time codes, which Android 15 and newer hide otherwise. See CodeAccess.kt. -->
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
+    <!-- For new versions of this app, and only if the user wants them. See Updates.kt. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only for scanning the pairing code. Typing it works too, so a camera isn't required. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -47,6 +50,15 @@
         <activity
             android:name=".ScanActivity"
             android:exported="false" />
+
+        <!-- Android says here how installing a new version goes, and when it's in. -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".PhoneNotificationService"

@@ -69,19 +69,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "xnotix"
-version = "1.0.0"
-dependencies = [
- "accesskit",
- "accesskit_windows",
- "base64",
- "serde",
- "serde_json",
- "windows 0.101.0",
- "windows-numerics 0.101.0",
-]
-
-[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -420,6 +407,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "186ef23b1710095987bf5281bd19e3669934d4353946f24cbdcfd0ed4f2deff6"
 dependencies = [
  "windows-core 0.101.0",
+]
+
+[[package]]
+name = "xnotix"
+version = "1.1.0"
+dependencies = [
+ "accesskit",
+ "accesskit_windows",
+ "base64",
+ "serde",
+ "serde_json",
+ "windows 0.101.0",
+ "windows-numerics 0.101.0",
 ]
 
 [[package]]

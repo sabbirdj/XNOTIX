@@ -3,7 +3,7 @@
 
 use crate::firewall::{self, Answer};
 use crate::old_name::{self, OldPlaces};
-use crate::settings::{RUN_KEY, RUN_NAME};
+use crate::settings::{RUN_KEY, RUN_NAME, Settings};
 use crate::win::{self, wide};
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -22,6 +22,8 @@ pub const EXE: &str = "XNOTIX.exe";
 pub const APK: &str = "XNOTIX.apk";
 pub const NAME: &str = "XNOTIX";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Where new versions come from.
+pub const WEBSITE: &str = "xeroxviper.tech";
 const LINK: &str = "XNOTIX.lnk";
 const STILL_RUNS: &str = "XNOTIX is still running. Right-click its icon next to the clock, choose Quit, and then try again.";
 
@@ -116,7 +118,8 @@ impl Places {
     /// The options that make a test copy of the widget use the test's places.
     fn options(&self) -> Vec<String> {
         let Some(test) = &self.test else { return vec![] };
-        ["--local", "--at", "-1400,0", "--port"].map(String::from).into_iter().chain([self.port.to_string(), "--data".into(), test.join("settings").display().to_string()]).collect()
+        let (port, data, test) = (self.port.to_string(), test.join("settings").display().to_string(), test.display().to_string());
+        ["--local", "--at", "-1400,0", "--port", &port, "--data", &data, "--test", &test].map(String::from).to_vec()
     }
 }
 
@@ -125,6 +128,8 @@ pub struct Choices {
     pub startup: bool,
     pub desktop: bool,
     pub firewall: bool,
+    /// Whether the widget looks for new versions by itself. None if that wasn't asked now.
+    pub updates: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -168,6 +173,11 @@ pub fn install(places: &Places, payload: &Payload, choices: Choices, owner: HWND
 
     tell(Step::Entering);
     places.old.adopt_settings(&places.data);
+    if choices.updates.is_some() {
+        let mut settings = Settings::load(&places.data);
+        settings.check_updates = choices.updates;
+        settings.save();
+    }
     let exe = places.exe();
     let startup = choices.startup.then(|| format!("\"{}\" --hidden", exe.display()));
     win::set_registry_text(&places.run_key, RUN_NAME, startup.as_deref());
@@ -390,6 +400,8 @@ pub fn remove(places: &Places, with_data: bool, owner: HWND, tell: &dyn Fn(Step)
 }
 
 const COPY: &str = "xnotix-uninstall-";
+/// The widget gives this name to a setup program that it got from the website.
+pub const UPDATE_COPY: &str = "xnotix-update-";
 
 /// A program can't delete its own file while it runs. So a copy in the temporary folder does the work.
 /// Returns false if this already is the copy.
@@ -411,12 +423,13 @@ pub fn continue_elsewhere(places: &Places, arguments: &[String]) -> bool {
     }
 }
 
-/// The last thing the copy does: a hidden command line tries to delete it until it has ended. The name
-/// has no spaces, and the folder isn't part of the command, so nothing in a path can be misread.
+/// The last thing that a program in the temporary folder does: a hidden command line tries to delete it until it
+/// has ended. The name has no spaces, and the folder isn't part of the command, so nothing in a path can be
+/// misread. Programs with any other name stay.
 pub fn erase_copy() {
     let Ok(here) = std::env::current_exe() else { return };
     let (Some(folder), Some(name)) = (here.parent(), here.file_name().and_then(|n| n.to_str())) else { return };
-    let number = name.strip_prefix(COPY).and_then(|rest| rest.strip_suffix(".exe"));
+    let number = name.strip_prefix(COPY).or(name.strip_prefix(UPDATE_COPY)).and_then(|rest| rest.strip_suffix(".exe"));
     if !number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
         return;
     }
@@ -447,7 +460,7 @@ mod tests {
         // Different from the one that the whole program is tested with.
         (places.run_key, places.entry_key, places.port) = (r"Software\XNOTIX unit test\Run".into(), r"Software\XNOTIX unit test\Uninstall\XNOTIX".into(), 45998);
         let payload = Payload { exe: b"one", apk: b"app" };
-        let choices = Choices { startup: true, desktop: true, firewall: true };
+        let choices = Choices { startup: true, desktop: true, firewall: true, updates: Some(true) };
         let steps = std::cell::RefCell::new(vec![]);
         let report = install(&places, &payload, choices, HWND::default(), &|step| steps.borrow_mut().push(step)).unwrap();
         assert!(!report.was_running && report.firewall.is_none());
@@ -457,11 +470,13 @@ mod tests {
         assert!(places.starts_with_windows() && places.has_desktop_link());
         assert!(leads_to(&places.start_menu.join(LINK), &places.exe()) && !leads_to(&places.start_menu.join(LINK), Path::new(r"C:\other.exe")));
         assert_eq!(places.installed_version().as_deref(), Some(VERSION));
+        assert_eq!(Settings::load(&places.data).check_updates, Some(true));
 
         // An update with other choices.
         let payload = Payload { exe: b"two", apk: b"app" };
-        install(&places, &payload, Choices { startup: false, desktop: false, firewall: false }, HWND::default(), &|_| {}).unwrap();
+        install(&places, &payload, Choices { startup: false, desktop: false, firewall: false, updates: None }, HWND::default(), &|_| {}).unwrap();
         assert_eq!(fs::read(places.exe()).unwrap(), b"two");
+        assert_eq!(Settings::load(&places.data).check_updates, Some(true), "what was said before stays");
         assert!(!places.starts_with_windows() && !places.has_desktop_link());
         assert!(fs::read_dir(&places.folder).unwrap().count() == 2, "leaves parts behind");
 
@@ -510,12 +525,12 @@ mod tests {
         assert_eq!(places.folder, test.join("apps").join(NAME), "it goes next to the old one");
         assert!(places.old.starts_with_windows() && places.installed_version().is_none());
         (places.run_key, places.entry_key, places.port) = (r"Software\XNOTIX rename test\Run".into(), r"Software\XNOTIX rename test\Uninstall\XNOTIX".into(), 45996);
-        install(&places, &Payload { exe: b"new", apk: b"app" }, Choices { startup: true, desktop: false, firewall: false }, HWND::default(), &|_| {}).unwrap();
+        install(&places, &Payload { exe: b"new", apk: b"app" }, Choices { startup: true, desktop: false, firewall: false, updates: Some(false) }, HWND::default(), &|_| {}).unwrap();
         assert!(places.exe().is_file() && places.start_menu.join(LINK).is_file() && places.starts_with_windows());
         assert!(!old.exists() && !link.exists() && !test.join("data").exists());
         assert!(win::registry_text(entry, "InstallLocation").is_none() && win::registry_text(run, "Phone Notify").is_none());
         let text = fs::read_to_string(places.data.join("settings.json")).unwrap();
-        assert!(text.contains("\"Width\": 400") && text.contains("Pixel") && text.contains("\"HasPaired\": false"), "{text}");
+        assert!(text.contains("\"Width\": 400") && text.contains("Pixel") && text.contains("\"HasPaired\": false") && text.contains("\"CheckUpdates\": false"), "{text}");
 
         win::remove_registry_key(r"Software\XNOTIX rename test");
         win::remove_registry_key(r"Software\Phone Notify test");
@@ -532,7 +547,7 @@ mod tests {
         places.port = 45997;
         places.entry_key = r"Software\XNOTIX blocked test".into();
         places.folder = test.join("programs").join(NAME);
-        let choices = Choices { startup: false, desktop: false, firewall: false };
+        let choices = Choices { startup: false, desktop: false, firewall: false, updates: Some(true) };
         let error = install(&places, &Payload { exe: b"", apk: b"" }, choices, HWND::default(), &|_| {}).unwrap_err();
         assert!(error.contains("programs"), "{error}");
         assert!(places.installed_version().is_none());

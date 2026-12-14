@@ -192,6 +192,14 @@ pub struct Settings {
     pub apps: BTreeMap<String, AppSettings>,
     pub rules: Vec<Rule>,
 
+    // Updates
+    /// Whether to look for a new version once a day. None means that nobody has been asked yet, so it doesn't.
+    pub check_updates: Option<bool>,
+    /// When the website last answered, in milliseconds since 1970.
+    pub update_checked: i64,
+    /// The newest version that a pop-up has told about.
+    pub update_told: String,
+
     // From version 0.4 and earlier.
     #[serde(skip_serializing)]
     pub group_by_app: bool,
@@ -267,6 +275,9 @@ impl Default for Settings {
             history: true,
             apps: BTreeMap::new(),
             rules: Vec::new(),
+            check_updates: None,
+            update_checked: 0,
+            update_told: String::new(),
             group_by_app: false,
             solid_cards: false,
             path: PathBuf::new(),
@@ -344,7 +355,8 @@ impl Settings {
         self.save();
     }
 
-    /// Everything back to how it was at first, except the pairing, the phone's name and where the widget is.
+    /// Everything back to how it was at first, except the pairing, the phone's name, where the widget is and
+    /// whether it may look for updates.
     pub fn reset(&mut self) {
         *self = Self {
             protected_code: self.protected_code.take(),
@@ -357,6 +369,9 @@ impl Settings {
             panel_place: self.panel_place,
             panel_edge_x: self.panel_edge_x,
             panel_edge_y: self.panel_edge_y,
+            check_updates: self.check_updates,
+            update_checked: self.update_checked,
+            update_told: std::mem::take(&mut self.update_told),
             path: std::mem::take(&mut self.path),
             ..Self::default()
         };
@@ -505,6 +520,16 @@ mod tests {
         let mut s = Settings { panel_place: PanelPlace::BottomLeft, panel_edge_y: 80.0, left: Some(5.0), place: Place::Top, ..Default::default() };
         s.reset();
         assert_eq!((s.panel_place, s.panel_edge_y, s.left, s.place), (PanelPlace::BottomLeft, 80.0, Some(5.0), Place::TopLeft));
+    }
+
+    #[test]
+    fn nobody_is_asked_twice_about_updates() {
+        assert_eq!(loaded(r#"{"HasPaired":true}"#).check_updates, None);
+        for answer in [true, false] {
+            let mut s = Settings { check_updates: Some(answer), update_told: "1.2.0".into(), ..Default::default() };
+            s.reset();
+            assert_eq!((s.check_updates, s.update_told.as_str()), (Some(answer), "1.2.0"));
+        }
     }
 
     #[test]

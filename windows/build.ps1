@@ -5,9 +5,12 @@
 #
 #   -Apk [file]         take the phone app from somewhere else
 #   -Out [file]         put the setup program somewhere else
-#   -Snapshots          for tests: both programs can write what they show to a file. Never give that one to anybody.
+#   -Keystore [file]    the key that signs it as an update, also read from XNOTIX_KEYSTORE. Its password comes from
+#                       XNOTIX_KEY_PASSWORD. Without one it can be installed, but no widget takes it as an update.
+#   -Snapshots          for tests: both programs can write what they show to a file, and the widget takes updates
+#                       from anywhere. Never give that one to anybody.
 
-param([string]$Apk, [string]$Out, [switch]$Snapshots)
+param([string]$Apk, [string]$Out, [string]$Keystore = $env:XNOTIX_KEYSTORE, [switch]$Snapshots)
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot
@@ -34,6 +37,10 @@ function Add-Libraries {
     if ($LASTEXITCODE -ne 0) { throw 'Rust has no libraries for this build. Run "rustup set default-host x86_64-pc-windows-gnu" and try again.' }
 }
 
+# The many parts of other people that a build uses don't need to see this.
+$password = $env:XNOTIX_KEY_PASSWORD
+$env:XNOTIX_KEY_PASSWORD = $null
+
 Push-Location $PSScriptRoot
 try {
     Add-Libraries
@@ -50,6 +57,8 @@ try {
 }
 finally {
     Pop-Location
+    $env:XNOTIX_KEY_PASSWORD = $password
     if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload -Recurse -Force }
 }
+if ($Keystore) { & "$PSScriptRoot\sign-update.ps1" -File $Out -Keystore $Keystore }
 "{0}  ({1:N1} MB)" -f $Out, ((Get-Item -LiteralPath $Out).Length / 1MB)

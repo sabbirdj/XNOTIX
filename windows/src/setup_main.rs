@@ -5,6 +5,11 @@
 //!   --folder [path]       install here instead of in the usual place
 //!   --desktop             with --silent: make a shortcut on the desktop
 //!   --no-startup          with --silent: don't start with Windows
+//!   --check-updates       with --silent: let the widget look for new versions once a day
+//!
+//! The widget starts a new version's setup program with these. They have to stay, because older widgets use them:
+//!   --update              update right away, with the choices from before, and start the widget again
+//!   --hidden              with --update: the widget wasn't showing
 
 #![windows_subsystem = "windows"]
 #![allow(dead_code)] // The widget uses the rest.

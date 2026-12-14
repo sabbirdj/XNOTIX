@@ -2,7 +2,7 @@
 
 How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes **XNOTIX 1.0.0**: the widget, its setup program and the phone app (version code 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.1.0**: the widget, its setup program and the phone app (version code 11). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -34,12 +34,12 @@ Part 8 lists the mistakes that cost the most time. Read it before you start, not
 
 | | Widget | Phone app |
 |---|---|---|
-| Runs on | Windows 11 (meant for 10 too, not tested there). One exe, about 1.6 MB. A setup program installs it, but it also runs from any folder. | Android 10 or newer (API 29+), built for API 36 |
+| Runs on | Windows 11 (meant for 10 too, not tested there). One exe, about 1.7 MB. A setup program installs it, but it also runs from any folder. | Android 10 or newer (API 29+), built for API 36 |
 | Language | Rust, with the Windows functions directly. No web view, no UI framework. | Kotlin, with plain Android views. No Gradle, no AndroidX, no Compose. |
 | Does | Waits for the phone, shows cards and pop-ups, has the control center | Reads notifications, finds the PC, keeps the connection open |
 | Memory | About 27 to 29 MB, 0% processor when nothing moves | |
 
-They talk directly over the home network, encrypted with a pairing code. There is no server, no account and no internet traffic.
+They talk directly over the home network, encrypted with a pairing code. There is no account, and notifications never go over the internet. Both only contact a website to look for a newer version, once a day, and only if the user said yes to that.
 
 ## 1.2 Fixed decisions
 
@@ -54,6 +54,7 @@ These were chosen by the owner of the project. Keep them.
 - **The position can be locked**, so that dragging a card can't move the widget by accident.
 - **No header bar.** Settings, clear all and "Show less" only show while the stack is open.
 - **The phone app stays connected through an accessibility service** and always connects again by itself.
+- **Nothing goes to the internet without a yes.** Looking for updates is a question, not a default, and an update is never installed by itself.
 - **It's meant to be shared with other people**, so nothing in it may depend on one PC or one phone.
 
 ## 1.3 Everything it does
@@ -85,11 +86,13 @@ These were chosen by the owner of the project. Keep them.
 - They wait while the pointer is on one. Swipe to either side to hide. Click to open the widget.
 - None while a full-screen app or game runs, during a presentation, while the PC is locked, or while the widget is kept on top and shows anyway.
 
-**The control center** has 12 pages: Overview, Pop-up position, Stack position, Glass and look, Animation, Pop-ups, Sound, Quiet time, Apps, Rules, History, Widget and system. Every change works at once.
+**The control center** has 13 pages: Overview, Pop-up position, Stack position, Glass and look, Animation, Pop-ups, Sound, Quiet time, Apps, Rules, History, Widget and system, Updates. Every change works at once.
 
 **The setup program** is one file with both programs inside. It installs the widget for the current user, updates it, and puts it into Windows' list of installed apps, where it can be removed again. It looks like the widget.
 
-**The phone app** has one page: a big status sign, three setup steps with check marks, and the PC it's paired with. It also has a QR scanner.
+**The phone app** has one page: a big status sign, the setup steps with check marks, and the PC it's paired with. It also has a QR scanner.
+
+**Updates**: both programs can look for a new version once a day, show what's new in it, and install it after a click. They only accept versions that are signed with the project's own key (3.24 and 5.11).
 
 **The connection**
 
@@ -180,7 +183,8 @@ When building again, **skip the C# step** and go straight to Rust.
 | 6 | Pop-ups, control center, the app around it (3.16 to 3.19) | The finished widget with a pretend phone |
 | 7 | Phone app (Part 5) | The finished widget with a real phone |
 | 8 | Setup program (3.21) | One file that installs, updates and removes everything |
-| 9 | Checklists (Part 7) | Something you can give to others |
+| 9 | Updates (3.24 and 5.11), and a website that has them (4.6) | An older version that replaces itself with a newer one |
+| 10 | Checklists (Part 7) | Something you can give to others |
 
 Build the widget against a pretend phone first. It's much faster to test than a real one, and it can do things a real phone won't do on command, such as vanishing in the middle of a message.
 
@@ -188,6 +192,7 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 1.1.0 | Both programs can look for new versions and install them (3.24, 5.11). The setup program asks whether that's wanted. |
 | 1.0.0 | New name and logo: Phone Notify became XNOTIX. The setup program replaces the old one and keeps the settings (3.22). The phone app has the same version from now on. Its id is new, so it has to be installed, allowed and paired once more. |
 | 0.9.0 | The stack and the pop-ups each have their own page for their place, distances and width. The stack can stand in nine places too, and grows upwards at the bottom. |
 | 0.8.0 | The phone can get a name of your own. |
@@ -250,7 +255,9 @@ project\
     Cargo.toml  Cargo.lock     see 2.4
     build.rs                   see 3.1
     build.ps1                  see 3.21
+    sign-update.ps1            see 3.24
     assets\app.ico             16, 20, 24, 32, 40, 48, 64 and 256 pixels
+    assets\update-key.bin      the public half of the key that signs updates, see 3.24
     src\                       one file for each job, see the table in Part 3
   android\
     build.ps1                  builds the APK, see 5.9
@@ -281,11 +288,11 @@ The `windows` crate only contains what you ask for. These are the features it ne
 |---|---|
 | Drawing | `Graphics_Direct2D`, `Graphics_Direct2D_Common`, `Graphics_DirectWrite`, `Graphics_Dwm`, `Graphics_Dxgi_Common`, `Graphics_Gdi`, `Graphics_Imaging` |
 | Windows and input | `UI_WindowsAndMessaging`, `UI_Controls`, `UI_HiDpi`, `UI_Input_KeyboardAndMouse`, `UI_Shell`, `UI_Shell_Common`, `UI_Accessibility` |
-| Network | `Networking_WinSock`, `NetworkManagement_IpHelper`, `NetworkManagement_Ndis`, `NetworkManagement_WindowsFirewall` |
+| Network | `Networking_WinHttp`, `Networking_WinSock`, `NetworkManagement_IpHelper`, `NetworkManagement_Ndis`, `NetworkManagement_WindowsFirewall` |
 | Security | `Security`, `Security_Cryptography` |
 | System | `Foundation`, `Globalization`, `Media_Audio`, `Storage_FileSystem`, `System_Com`, `System_DataExchange`, `System_LibraryLoader`, `System_Memory`, `System_Ole`, `System_Registry`, `System_SystemInformation`, `System_Threading`, `System_Time`, `System_Variant` |
 
-**Package**: name `xnotix`, version 1.0.0, edition 2024, not published. The program is called `XNOTIX`. A second one, `XNOTIX-Setup`, is only built with the feature `setup`, because the finished widget goes inside it (3.21).
+**Package**: name `xnotix`, version 1.1.0, edition 2024, not published. The program is called `XNOTIX`. A second one, `XNOTIX-Setup`, is only built with the feature `setup`, because the finished widget goes inside it (3.21).
 
 **Release build**: `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`. Normal builds use `opt-level = 1`, because drawing without any optimization is too slow to judge the motion. Keep `Cargo.lock`, so the versions stay the same on every PC.
 
@@ -320,6 +327,7 @@ Build the parts in this order. Each one only needs the ones before it. One file 
 | 3.19 | `main` | The start and the loop |
 | 3.21 | `firewall`, `install`, `setup`, `setup_main` | The setup program, and removing the widget |
 | 3.22 | `old_name` | Coming from the old name |
+| 3.24 | `update` | Looking for new versions, and checking them |
 
 **Units.** All sizes are in units: 1 unit is 1 pixel at 100% display scaling. Windows' scaling is applied at the very end, when drawing, so nothing else has to know about it.
 
@@ -545,6 +553,9 @@ Saved as `%APPDATA%\XNOTIX\settings.json`, readable, with names written `LikeThi
 | Rules | `Rules` | empty | A list of `App`, `Words` and `Action`: `Quiet`, `Hide`, `Clear`, `Always`, `Sound` |
 | Phone | `Phone` | empty | What the phone that connected last calls itself, such as "Google Pixel 9" |
 | Names for phones | `PhoneNames` | empty | By what each phone calls itself: the user's name for it, up to 40 letters |
+| **Updates** | | | |
+| Look for updates once a day | `CheckUpdates` | none | On, off, or none: nobody has been asked yet, which counts as off |
+| Last looked, last told | `UpdateChecked`, `UpdateTold` | none | When the website last answered, and the version that a pop-up has told about |
 | Pairing | `ProtectedCode`, `HasPaired`, `PhoneAddress` | none | The encrypted code, whether a phone has ever connected, and where it was last time |
 
 **The pairing code** has 16 symbols from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no 0, O, 1 or I). 32 symbols divide 256 evenly, so a random byte modulo 32 gives every symbol the same chance. That's 80 bits. It's saved encrypted with Windows' `CryptProtectData`, so only this Windows user can read it. Never write it to a log. It's made on the first start, or taken from the file given with `--import-code` if that has a proper code.
@@ -557,7 +568,7 @@ Saved as `%APPDATA%\XNOTIX\settings.json`, readable, with names written `LikeThi
 
 **Files from before 0.9** have no `PopupWidth`, because one width was for both. Take the widget's width then, so nothing looks different after the update. `Free` without a saved place means it was never dragged: that's the top right corner.
 
-**Resetting** keeps the pairing, the names for phones, the widget's place with its distances, and the list of known apps.
+**Resetting** keeps the pairing, the names for phones, the widget's place with its distances, the list of known apps, and the answer about updates.
 
 ## 3.7 Encryption
 
@@ -874,7 +885,7 @@ A second layered window, always on top, that never takes the keyboard from the a
 
 ## 3.17 The control center
 
-A normal window, 880 × 660 inside, at least 640 × 540, in the middle of the screen the widget is on. Its title is "XNOTIX control center" and its title bar gets the page's color. Opening it again shows the same window.
+A normal window, 880 × 660 inside, at least 640 × 580, in the middle of the screen the widget is on. Its title is "XNOTIX control center" and its title bar gets the page's color. Opening it again shows the same window.
 
 **A page is just a list of rows.** Each row has a label, an optional note, a kind and a small function that changes the settings. After every change the page is built again. This keeps 40 settings readable, and a new setting is one more line.
 
@@ -910,9 +921,10 @@ A normal window, 880 × 660 inside, at least 640 × 540, in the middle of the sc
 | Nine places | A small screen, 264 × 150, centered, corners 12, `0xFFDCE6F5` light, `0xFF1F2A3A` dark, a 1-unit border and a taskbar (80 free at each side, 5 high, 4 from the bottom). Nine cards of 60 × 20, corners 6, 10 from the edges, 14 from the bottom. The selected one is in the accent color with a dot of radius 5 and two lines (30 and 22 wide, 3 high) in it. The others are in the secondary color, 22% visible, 55% with the pointer on them. Their names: Top left, Top center, Top right, Middle left, Center, Middle right, Bottom left, Bottom center, Bottom right. |
 | Colors | Circles of 21 (23 with the pointer on them), every 38. The selected one has a ring around it, 30 across and 2 wide, in the text color. |
 | Days | 7 equal parts, 32 high, corners 8, 6 apart, 12.5. On: accent color and bold. |
-| Buttons | 32 high, corners 9, text 13 bold plus 28 wide, 8 apart, in a row of 48. The two that ask first are wide enough for the question from the start. |
+| Buttons | 32 high, corners 9, text 13 bold plus 28 wide, 8 apart, in a row of 48. "Install it" is in the accent color. The two that ask first are wide enough for the question from the start. |
 | Link | Label, and a state in 12.5 at the right. With the pointer: 40% of the control color, corners 10. Apps also have their icon, 28 × 28 with corners 7, or their first letter, and an arrow `E76C` in size 10. The history has a one-line note and rows of 55. |
 | Status | 64 high: a dot of radius 6 at 25, 24, title 15 bold at 42, 13, note 12.5 at 42, 35 |
+| Progress | 74 high: the name 15 bold at 16, 14, how far it is in 12.5 at the right, and at 46 a bar 6 high, corners 3, in the accent color on the stronger control color |
 | Example | 190 high, corners 16, 10 free below: the real wallpaper (`0xFF4A6A8A` without one), with a card of at most 356 in the middle. Screen readers call it "How a card looks". |
 
 ### The pages
@@ -931,6 +943,7 @@ A normal window, 880 × 660 inside, at least 640 × 540, in the middle of the sc
 | Rules | `E71C` | `0xFF0E7C86` |
 | History | `E81C` | `0xFF6D6D72` |
 | Widget and system | `E713` | `0xFF6D6D72` |
+| Updates | `E895` | `0xFF2F7D4F` |
 
 Bold names below are headings. Everything else is a row, in this order.
 
@@ -939,7 +952,7 @@ Bold names below are headings. Everything else is a row, in this order.
 - Status: the dot is in the good color when connected, secondary when waiting, attention for a problem. Note: "New notifications pop up on this PC.", "Quiet time is on, so nothing pops up." or "Pop-ups are turned off."
 - Switches: Pop-ups. Do not disturb, with the note "Nothing pops up until you turn this off." Sound.
 - **Try it**: buttons "Show a test pop-up" and "Show three".
-- **Phone**: text field "Name" with the phone's name in it. Note: "Leave it empty for its own name, Google Pixel 9." It shows once a phone has connected, also while that phone is away. Each letter changes the status above at once, and the tooltip next to the clock when the settings are saved. If another phone connects meanwhile, the field takes over that phone's name. Below, buttons "Pair a phone" and "Show the widget", then the version: "XNOTIX 0.9.0, made in Rust."
+- **Phone**: text field "Name" with the phone's name in it. Note: "Leave it empty for its own name, Google Pixel 9." It shows once a phone has connected, also while that phone is away. Each letter changes the status above at once, and the tooltip next to the clock when the settings are saved. If another phone connects meanwhile, the field takes over that phone's name. Below, buttons "Pair a phone" and "Show the widget", then the version: "XNOTIX 1.1.0, made in Rust." While there's a newer version, a link right below the status: "XNOTIX 1.2.0 is here", with the note "Click to see what's new."
 
 **Pop-up position**
 
@@ -1010,6 +1023,24 @@ The tints: Blue `0A84FF`, Indigo `5E5CE6`, Purple `BF5AF2`, Pink `FF375F`, Red `
 - **Windows**: switch "Start with Windows", in a test copy with the note "Not available in a test copy." Menu "Key to show or hide the widget".
 - **Start over**: buttons "Reset all settings" and "Quit XNOTIX". Both ask first: the button turns to the attention color and says "Click again to confirm" for 4 seconds. Note: "Resetting keeps your phone paired, and its name."
 
+**Updates**
+
+- A status, which says one of the following. Below it are the buttons "Check now" and "Open the website", or "Install it" instead of the first one when there's something to install.
+
+| When | Title and note | Dot |
+|---|---|---|
+| Nothing known yet | You have XNOTIX 1.1.0 / "Last checked: 2h ago" or "Nobody has looked for a newer one yet." | Secondary |
+| Looking | Looking for a new version… / Asking xeroxviper.tech. | Secondary |
+| Nothing newer | You have the newest version / XNOTIX 1.1.0. Last checked: now | Good |
+| A newer one | XNOTIX 1.2.0 is here / You have 1.1.0. The new one is 3.8 MB. | Accent |
+| Getting it | A progress row: Getting XNOTIX 1.2.0 / 36% of 3.8 MB | |
+| Starting it | Starting the update… / The widget closes for a moment and comes back. | Secondary |
+| A problem | That didn't work / You still have version 1.1.0. With "Try again" and the reason below (3.24). | Attention |
+
+- **What's new**, while there's a newer version: its release notes as plain lines, 14 at most.
+- **By itself**: switch "Look for updates once a day", with the note "Asks xeroxviper.tech. It sends only the version you have. You always decide whether to install something." Below: "XNOTIX only opens new versions that carry the signature of its makers."
+- While there's a newer version, the page's entry in the left column has a dot of radius 4 in the accent color, 16 from its right end. Screen readers say "Updates. There's a new version."
+
 Text fields say "Separate them with commas, such as: …" with their example as the note.
 
 **Keys**: Tab and Shift+Tab, also out of a text field. Enter or Space. Left and right on a slider. Up and down scroll by 60, Page Up and Down by 400. Tab keeps 60 above and 30 below what it reaches.
@@ -1042,13 +1073,14 @@ This part owns the settings, store, server and windows, and handles every Window
 | | Calendar, Project review: "Today, 4:00 – 4:30 PM 📅" | |
 | | Mail, Your parcel arrives tomorrow 📦: "The driver will call before delivery." | |
 | Quiet time ends | While it was quiet: "3 notifications arrived. Click to see them." or "1 notification arrived. Click to see it." With 🌙 as its picture | At least 10 s |
+| There's a newer version, once for each | XNOTIX 1.2.0 is here: "Click to see what's new." With ✨ as its picture. This one opens the Updates page. It waits until quiet time, a game or a presentation is over. | At least 10 s |
 | Wrong code or old app, once, if the widget isn't empty | The title from 3.15: "Open the widget's menu and choose Pair a phone." or "Install XNOTIX there. It replaces Phone Notify." | At least 10 s |
 
 **Timers**
 
 | Timer | Time | For |
 |---|---|---|
-| Regular | 30 s | New address, calling the phone, reminders, the end of quiet time |
+| Regular | 30 s | New address, calling the phone, reminders, the end of quiet time, whether a day has passed since the last look for updates |
 | Call the phone | 1.5 s after the start, 4 s after the PC wakes up | See 4.4 |
 | Summaries | 700 ms | See 3.10 |
 | Pop-up countdown | 250 ms | |
@@ -1059,7 +1091,7 @@ This part owns the settings, store, server and windows, and handles every Window
 
 **Menu of a card**: Copy text · Remind me in 10 minutes · Remind me in 1 hour · Remind me this evening (18:00, or the next day after that) · Remind me tomorrow morning (08:00, or the same day before that) · No pop-ups from {app} · Settings for {app} · Control center · Clear (or "Clear all of these" for a stack). On the closed stack with everything, a reminder is only for the top card.
 
-**Menu of the icon next to the clock**, and of the widget where there's no card: Hide or Show widget · Control center · Do not disturb ✓ · Keep on top ✓ · Lock position ✓ · Pair a phone · Quit.
+**Menu of the icon next to the clock**, and of the widget where there's no card: Hide or Show widget · Control center · Do not disturb ✓ · Keep on top ✓ · Lock position ✓ · Pair a phone · Quit. While there's a newer version, it starts with "Update to 1.2.0", which opens the Updates page.
 
 **Tooltip of that icon**: "XNOTIX", and on the second line the status. When Explorer restarts (the message `TaskbarCreated`), add the icon again.
 
@@ -1094,6 +1126,7 @@ This part owns the settings, store, server and windows, and handles every Window
 | `--port [number]` | Another port, and so another copy next to the real one |
 | `--theme light` or `dark` | Ignore the Windows theme |
 | `--wallpaper [file]` | Show this picture through the glass |
+| `--test [folder]` | This copy was installed with the setup program's own `--test`, and can update itself there |
 | `--at [x,y]` | Put the windows here, even outside the screen |
 | `--control` | Open the control center |
 
@@ -1109,13 +1142,13 @@ cargo test
 cargo build --release
 ```
 
-The exe is `windows\target\x86_64-pc-windows-gnullvm\release\XNOTIX.exe`. The original is 1.6 MB. If yours is much bigger, check the release settings in 2.4.
+The exe is `windows\target\x86_64-pc-windows-gnullvm\release\XNOTIX.exe`. The original is 1.7 MB. If yours is much bigger, check the release settings in 2.4.
 
 **Done when** every test under "Done when" passes and the checklist in 7.2 works with a pretend phone.
 
 ## 3.21 The setup program
 
-One file, `XNOTIX-Setup.exe`, about 3.3 MB, with the widget and the phone app inside. It's a second program in the same project, and uses the widget's own drawing, glass, springs, spots and stage. So it looks the same and needs no installer tool.
+One file, `XNOTIX-Setup.exe`, about 3.6 MB, with the widget and the phone app inside. It's a second program in the same project, and uses the widget's own drawing, glass, springs, spots and stage. So it looks the same and needs no installer tool.
 
 Three more files, one job each:
 
@@ -1192,16 +1225,18 @@ A card of glass in the middle of the screen, without a frame. It can be dragged 
 | The old name there (3.22) | XNOTIX | Phone Notify has a new name. / Your settings move along. | The same. The switches show how the old one was set up. | Update |
 | Same version | Install again? | Version … is already installed. / Your settings stay. | The same | Install again |
 | Newer version there | Go back to …? | The newer version … is installed. / Your settings stay. | The same | Install older version |
-| Working | Installing… or Removing… | Closing the running widget · Copying files (or Removing files) · Updating the Start menu · Windows is asking for permission | Progress bar | None |
+| Only if nobody has answered it yet, after Install or Update | Look for updates? | XNOTIX can ask {website} once a day / whether there's a new version. | It sends only your version, see below | Yes, once a day · No, thanks |
+| Working | Installing…, Updating… or Removing… | Closing the running widget · Copying files (or Removing files) · Updating the Start menu · Windows is asking for permission | Progress bar | None |
 | Finished | All set | XNOTIX is installed. / Two steps on your phone are left. | 1. Get the app on your phone: "Copy this file to your Android phone and open it there.", with **Show file** · 2. Scan the QR code: "In the app, tap Scan QR code and point your phone at the widget." | Open XNOTIX |
 | Finished, the old name was there | All set | XNOTIX is installed. / Three steps on your phone are left. | The same two, and 3. Remove the old app: "Phone Notify on your phone isn't needed anymore." | Open XNOTIX |
 | Finished, phone already paired | All set | XNOTIX is installed. / Your phone is still paired. | Phone app: "To update the app on your phone.", with **Show file** | Open XNOTIX |
+| Finished, started by the widget (3.24) | All set | XNOTIX is now version …. / Everything else is as you left it. | | None, it closes after 1.8 seconds |
 | Firewall not changed | | | One more row on top with the warning icon `E7BA`. Your phone may not get through: "The firewall wasn't changed. If Windows asks about the network, choose Allow." | |
 | Failed | That didn't work | | What went wrong, in words that say what to do | Try again · Close |
 | Before removing | Remove XNOTIX? | This takes the widget off this PC. / The app on your phone stays. | Delete settings and pairing too (off): "Otherwise they're back if you install it again." | Remove · Cancel |
 | Removed | Removed | XNOTIX is off this PC. / You can delete the app on your phone too. | | Done |
 
-The first page also says the version and the needed space at the bottom, in size 12: "Version 1.0.0 · needs 2.6 MB". The dialog behind **Change** is called "Where should XNOTIX go?"
+The first page also says the version and the needed space at the bottom, in size 12: "Version 1.1.0 · needs 2.7 MB". The dialog behind **Change** is called "Where should XNOTIX go?"
 
 **What it says when something goes wrong**
 
@@ -1238,14 +1273,15 @@ The first page also says the version and the needed space at the bottom, in size
 |---|---|
 | `--silent` | No window. Doesn't ask about the firewall. Ends with 0 if it worked, otherwise 1. |
 | `--folder [path]` | Install here, if it isn't installed yet |
-| `--desktop`, `--no-startup` | With `--silent`: make a desktop shortcut, don't start with Windows |
+| `--desktop`, `--no-startup`, `--check-updates` | With `--silent`: make a desktop shortcut, don't start with Windows, look for updates once a day |
+| `--update`, `--hidden` | For the widget, see 3.24: start at once without a question, and leave the new widget next to the clock. **Keep both in every later version**, because older widgets use them. |
 | For the widget: `--uninstall` | Remove it. Also with `--silent`. |
 | For tests: `--test [folder]` | Use this folder for everything, other registry keys and port 45999, and leave the firewall alone |
 | `--theme`, `--wallpaper`, `--at` | Like the widget (3.19) |
 
 ### Building it
 
-The widget has to be finished first, because it goes inside. A small script, `build.ps1`, does it in the right order: check that Rust has all its libraries (2.1), build the widget, copy it and the APK into a `payload` folder, build the setup program with the feature `setup`, copy it into `dist` and delete `payload`.
+The widget has to be finished first, because it goes inside. A small script, `build.ps1`, does it in the right order: check that Rust has all its libraries (2.1), build the widget, copy it and the APK into a `payload` folder, build the setup program with the feature `setup`, copy it into `dist` and delete `payload`. With `-Keystore`, it also signs the result as an update (3.24).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\build.ps1
@@ -1295,6 +1331,71 @@ Windows warns about programs without a signature, and Smart App Control blocks t
 | Some sign that people know and use the project | Takes time |
 
 Only sign what comes from this source code. The widget sits inside the setup program, so the order matters: build the widget, sign it, put it into the setup program, then sign that.
+
+## 3.24 Updates
+
+One file, `update`, asks the website (4.6) and gets new versions. The control center shows what it finds (3.17), and the setup program does the replacing (3.21).
+
+**Asking first.** The setup program has one page for the question. It shows once: never again after an answer, also not with a later version. A widget that nobody has asked doesn't look. "Check now" counts as a yes for that one time.
+
+> **Look for updates?** XNOTIX can ask xeroxviper.tech once a day whether there's a new version.
+> What it sends: "Only the version you have, and nothing about you or your phone. You always decide whether a new version is installed."
+
+**When it looks**
+
+- With the regular timer, once 24 hours have passed since the last answer. Also if the clock was set back.
+- After a problem: not before 30 minutes have passed, and without a word, because nobody has asked.
+- After a restart it looks once more if it has already told about a version, because it only remembers the number, not what's in it.
+
+**The signature.** The website only says what's newest. It must not be able to decide what runs on a PC, because a website can be broken into. So each setup program carries a signature, and the key for it is never on the website. This is at the end of the file, after the program itself:
+
+| What | Size |
+|---|---|
+| The version, such as 1.1.0, filled up with zeros | 16 bytes |
+| The signature of everything before it: RSA with 4096 bits, PSS padding, SHA-256, salt of 32 bytes | 512 bytes |
+| The letters `XNOTIXup` | 8 bytes |
+
+Windows doesn't mind bytes at the end of a program. The key is the same one that signs the phone app (5.9), so there's only one to keep safe. The widget contains its public half, the 512 bytes of the modulus. The exponent is always 65537.
+
+**Before it opens a new version, all of this has to be right:**
+
+1. It came over HTTPS, also after the website sent it to another address.
+2. It isn't larger than the website said, and never larger than 100 MB.
+3. Its SHA-256 is the one the website said.
+4. The signature fits.
+5. The signed version is the one the website said, and newer than the widget's own. Otherwise somebody could offer an old version with a known weakness under a new number: that one has a good signature too.
+
+If one of these isn't right, the file is never written to the drive.
+
+**Installing**
+
+1. Save the file in the temporary folder as `xnotix-update-`, the widget's process id and `.exe`.
+2. Start it with `--update`, and with `--hidden` if the widget isn't showing.
+3. Allow the setup program to come to the front, because only the program in front can give that away. It opens on its working page, closes the widget, replaces it and starts it again, as in 3.21. Nobody is asked anything, because the click on "Install it" was the yes. It leaves the firewall alone, because the rule belongs to the path of the exe, and that stays the same.
+4. It shows "All set" for 1.8 seconds and closes. If something went wrong, it stays open, says why and starts the old widget.
+5. It deletes itself the same way as the uninstaller's copy (3.21), but only if its name starts with `xnotix-update-`. A setup program that somebody has downloaded stays.
+
+Only the installed widget can do this. Another copy, such as one that was just built, says so and only offers the website.
+
+**What it says when something goes wrong**
+
+| When | Text |
+|---|---|
+| No answer | The website can't be reached. Check your internet connection. |
+| A strange answer | The website gave an answer that XNOTIX doesn't understand. Try again later. |
+| One of the five points isn't right | The file isn't a genuine version of XNOTIX, so it wasn't opened. Nothing was changed. |
+| It can't be saved | The new version can't be saved. Check whether the drive is full. |
+| It doesn't start | Windows didn't let the new version start. You can install it from the website instead. |
+
+**The internet** comes from Windows too: WinHTTP, with the proxy that's set in Windows, 15 seconds to connect and 30 to wait for an answer. It calls itself `XNOTIX/` and its version. Everything runs on its own thread, so the widget keeps moving.
+
+**Signing a release.** The script `sign-update.ps1` adds the signature, and `build.ps1` calls it when it gets a key. It refuses to sign with a key that doesn't fit the public half in `assets`, because no installed widget would take that update or any later one. For your own version, run it once with `-SaveKey`: it writes your key's public half there.
+
+**Never lose this key and never change it.** People with an older version would have to install the next one by hand.
+
+**A later signature from Windows (3.23)** also goes to the end of the file, so the two get in each other's way. The script refuses a file that has one. When the first signed release comes, the update's signature has to move inside of Windows' own.
+
+**Done when** these tests pass: a signed file is accepted, and refused after changing any one byte, adding one, or with another key. The widget takes a newer version from a pretend website, and refuses one with another size, SHA-256, version or an older version that's signed properly. The request contains the version and nothing else. And the checklist in 7.6 works.
 
 ---
 
@@ -1386,6 +1487,25 @@ xnotix://pair?pc=192.168.1.20&code=ABCDEFGHJKLMNPQR
 
 The port is added to the address only if it isn't 45871, with `%3A` for the colon.
 
+## 4.6 What the website answers
+
+Both programs ask the same website, at its address followed by `/api/updates/xnotix/` and `windows` or `android`. They add `?current=` and the version they have. Any website that answers like this will do.
+
+| Answer | Meaning |
+|---|---|
+| 204, empty | There's nothing newer |
+| 200, JSON | The newest version, with the values below |
+| Anything else | A problem |
+
+| Value | |
+|---|---|
+| `version` | Numbers with dots, such as 1.2.0 |
+| `notes` | What's new, in Markdown. Show it as plain text: without the signs for bold and code, of links only the words, and nothing from the first table on. |
+| `file` | `size` in bytes, `sha256`, and `url`, where the file is. That address may lead to another one. |
+| `released`, `page` | The day, and the page about it. Neither program needs them. |
+
+Compare versions number by number, so that 1.10 is newer than 1.9. Read at most 1 MB of the answer.
+
 ---
 
 # Part 5. The phone app, step by step
@@ -1402,6 +1522,7 @@ One Kotlin file for each job. Build them in this order:
 | 5.6 | `StayConnectedService` | The accessibility service |
 | 5.7 | `MainActivity`, `Ui`, `LinkStatus` | The page |
 | 5.8 | `ScanActivity` | The scanner |
+| 5.11 | `Updates` | Looking for new versions, and installing them |
 
 ## 5.1 The manifest and resources
 
@@ -1409,14 +1530,15 @@ One Kotlin file for each job. Build them in this order:
 |---|---|
 | Package, name | `app.xnotix`, "XNOTIX" |
 | Android versions | API 29 to 36 |
-| Version | Name 1.0.0, code 10. **Raise the code for every version you hand out.** |
-| Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera. None is needed for one-time codes (5.7). |
+| Version | Name 1.1.0, code 11. **Raise the code for every version you hand out.** |
+| Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera, and for updates `REQUEST_INSTALL_PACKAGES` and `POST_NOTIFICATIONS` (5.11). None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
 | Companion devices | `android.software.companion_device_setup`, not required. Declares what the step for one-time codes uses. |
 | `queries` | Apps with a main activity, so it can look up the names and icons of other apps |
 | Backup | Off, because the pairing belongs to this phone |
 | Main page | Can be opened by the launcher. It gets smaller when the keyboard opens. |
 | Scanner | Only for the app itself |
+| Receiver for updates | Only for the app itself and the system. Listens for `MY_PACKAGE_REPLACED`. |
 | Notification service | Needs `BIND_NOTIFICATION_LISTENER_SERVICE`, so only Android can use it |
 | Accessibility service | Needs `BIND_ACCESSIBILITY_SERVICE`. Named "XNOTIX: stay connected". |
 
@@ -1449,6 +1571,7 @@ One Kotlin file for each job. Build them in this order:
 | Search | A circle of radius 6 around (10.5, 10.5), and a line from (15, 15) to (19.5, 19.5) |
 | Warning | A circle of radius 8.5 around (12, 12), in it a line from 7 to 13 and a dot at 17 |
 | No Wi-Fi | Two arcs, 12 and 7 in radius, with a dot at (12, 18), crossed by a line from (4, 4) to (20, 20). The arcs stop where the line crosses. |
+| Update | An arrow pointing down, from (12, 4) to 14.3, its head 9 wide. Below it a tray: from (5, 17) down to 20, across to 19 and up again, with a radius of 1.8. |
 | Scan | The four corners of a 16 × 16 square, each 4.5 long with a radius of 2. Inside, three 2 × 2 squares and, at the bottom right, a short slanted line. |
 
 **The launcher icon** has two layers, on Android's 108 × 108 grid. In front is the X with its dot from 1.4, 0.128 times as large, with its middle at (52.5, 55.5), so every launcher's shape leaves it complete. Behind is the gradient of the square, without corners, because the launcher cuts them. The front layer is also the single-color icon of newer Android versions. The single parts are still told apart there, because the back card is half see-through.
@@ -1529,9 +1652,11 @@ One scrolling page, at most 560 dp wide, with 16 dp at the sides. Everything is 
 
 1. "XNOTIX", 32 sp bold, 20 from the top.
 2. **The status card**, 16 below, with 20 free inside at the sides, 6 at the top and 22 at the bottom. A 76 dp colored disc with a white icon, 19 inside, in a space 136 high. A title of 22 sp bold and 4 below it a line of 15 sp, both centered. 16 below that "Try now", while it's paired but not connected. It tries at once and says "Trying…" for 3 seconds.
-3. **Setup**, 26 below. Three rows, on Android 15 and newer four, at least 70 high, 16 free inside at the sides and 12 at the top and bottom, with a 32 dp badge (corners 9, icon 6 inside), a title of 16 sp, a note of 13 sp, and on the right "Turn on" or a green check mark of 24. The texts start 14 after the badge. Between the rows are lines that start at 62.
-4. A note about restricted settings, until the first two steps are done: "Does Android say that a setting is restricted? Open the app's info, tap the three dots at the top and choose Allow restricted settings. Then try again." With the text button "Open app info".
-5. **Your PC**, 26 below. A blue badge with the PC icon, its name and address, "Scan QR code" (or "Pair with another PC" once it's paired), and "Enter the code by hand", which folds out two fields. The scan button is the main one only until it's paired, and again if the code doesn't match.
+3. **The new version**, 12 below, only while there is one (5.11). Its name in 18 sp bold, a line of 14 sp in the secondary color, what's new in 14 sp 12 below, where longer lines continue under the text and not under the dot, and 16 below that the button "Update". While it loads, a progress bar takes the button's place.
+4. **Setup**, 26 below. Four rows, on Android 15 and newer five, at least 70 high, 16 free inside at the sides and 12 at the top and bottom, with a 32 dp badge (corners 9, icon 6 inside), a title of 16 sp, a note of 13 sp, and on the right "Turn on" or a green check mark of 24. The texts start 14 after the badge. Between the rows are lines that start at 62.
+5. A note about restricted settings, until the first two steps are done: "Does Android say that a setting is restricted? Open the app's info, tap the three dots at the top and choose Allow restricted settings. Then try again." With the text button "Open app info".
+6. **Your PC**, 26 below. A blue badge with the PC icon, its name and address, "Scan QR code" (or "Pair with another PC" once it's paired), and "Enter the code by hand", which folds out two fields. The scan button is the main one only until it's paired, and again if the code doesn't match.
+7. The version, 22 below, centered in 13 sp, and the text button "Check for updates" (5.11).
 
 | Part | Look |
 |---|---|
@@ -1657,6 +1782,45 @@ A workflow builds everything on a clean Windows machine at GitHub, for every cha
 
 The workflow may only read the project. It uses GitHub's own actions and no others. There's no signing key on GitHub: the phone app from there has a test key, so it's for trying out and not for giving to others.
 
+## 5.11 Updates
+
+One file, `Updates`, does for the phone what 3.24 does for the PC. Android does most of the checking.
+
+**Asking first.** The step **Look for updates** is off at first. Turning it on opens a question:
+
+> **Look for updates.** XNOTIX can ask xeroxviper.tech once a day whether there's a new version. It sends only the version you have, and nothing about you, your phone or your notifications.
+> When there is one, XNOTIX tells you. You always decide whether to install it.
+
+The answers are "Yes, once a day" and "Not now". After the yes, Android 13 and newer ask whether the app may show notifications. With a no, the new version still shows on the page. Tapping the step again offers to turn it off.
+
+**When it looks**: with the checks from 5.5, when the last answer is older than 24 hours, and when the page opens. After a problem, not for 30 minutes. At the end of the page is the version, and "Check for updates" for looking right now.
+
+**A new version** shows in two places: in a notification, once for each version ("XNOTIX 1.2.0 is here", "Tap to see what's new."), and as a card below the status: its name, the two sizes and versions, what's new in at most 8 lines, and the button "Update".
+
+**Installing**
+
+1. Android wants the user to allow once that this app installs apps. Explain it first, then open that page of the settings. When the user comes back and it's allowed, go on by itself.
+2. Open a session of Android's `PackageInstaller` with the app's own id and the size. With the id set, Android refuses any other app.
+3. Write the file straight into the session while it arrives, and compute its SHA-256. If it's larger than announced or the SHA-256 is another one, throw the session away.
+4. Hand it over. Android asks "Update this app?" in its own window. It only replaces an app with one that's signed with the same key, and never with an older one. So there's no signature to check here.
+5. Android ends the app while it replaces it. That looks like a crash, so the card says before it: "Android asks you now. The app closes while it updates." Afterwards the new version shows the notification "XNOTIX is now version 1.2.0", "Your notifications keep going to your PC."
+
+Android tells about its question and the result through a receiver that only the app itself and the system can reach. The result of a success reaches nobody, because the old app is gone by then. So the new one listens for `MY_PACKAGE_REPLACED`.
+
+The access to notifications, the accessibility service, the battery limit and the pairing all stay. The phone connects again within a second or two.
+
+**What it says when something goes wrong**: the first two texts from 3.24, and
+
+| When | Text |
+|---|---|
+| Another file than announced, or Android says it's another key or a broken file | The file isn't a genuine version of XNOTIX, so it wasn't installed. Nothing was changed. |
+| No room | There isn't enough room on your phone. |
+| Android refuses | Android didn't install it: {what Android says} |
+| The session can't be used | Android doesn't allow installing it. You can get the new version from xeroxviper.tech instead. |
+| The user says no to Android's question | Nothing. The card goes back to how it was. |
+
+**Done when** the last part of 7.6 works.
+
 ---
 
 # Part 6. Installing and first start
@@ -1666,10 +1830,10 @@ The workflow may only read the project. It uses GitHub's own actions and no othe
 **With the setup program** (3.21):
 
 1. Start `XNOTIX-Setup.exe`. On another PC, Windows may say it doesn't know the program, because it isn't signed (Part 9): choose **More info**, then **Run anyway**.
-2. Click **Install**. Windows asks once for permission, for the firewall.
+2. Click **Install**, and say whether it may look for updates (3.24). Windows asks once for permission, for the firewall.
 3. Click **Open XNOTIX**.
 
-To update, start the newer setup program. To remove it, use Windows' own list: Settings, Apps, Installed apps.
+To update, click **Install it** on the Updates page of the control center, or start the newer setup program. Versions before 1.1.0 can only do the second. To remove it, use Windows' own list: Settings, Apps, Installed apps.
 
 **Without installing**, such as while building it:
 
@@ -1683,7 +1847,7 @@ To update, start the newer setup program. To remove it, use Windows' own list: S
 
 1. Copy the APK to the phone and open it. Allow installing from that source if Android asks.
 2. Open XNOTIX, tap **Scan QR code** and point it at the widget.
-3. Turn on the setup steps. **Show one-time codes** is there on Android 15 and newer, and is up to you.
+3. Turn on the setup steps. **Show one-time codes** is there on Android 15 and newer, and is up to you, like **Look for updates**.
 4. If Android says a setting is **restricted** (Android 13 and newer, for apps that aren't from a store): open the app's info, tap the three dots at the top, choose **Allow restricted settings**, and try again.
 5. On Samsung, Xiaomi, Oppo and similar phones, also allow it to run in the background in their own battery settings.
 
@@ -1768,7 +1932,7 @@ Check everything in light and in dark.
 - [ ] Put the pop-ups in all nine places, with other distances and another width: the stack doesn't move by a pixel. Then the same with the stack: the pop-up doesn't move.
 - [ ] Stack in the bottom row: it opens upwards, and its lowest card stays where it is. In the middle row it stays centered. With more cards than fit, it scrolls.
 - [ ] Drag the stack from the bottom row: it stays under the pointer, and is there again after a restart.
-- [ ] All 12 control center pages open, and each change shows at once.
+- [ ] All 13 control center pages open, and each change shows at once.
 - [ ] Everything works with the keyboard alone.
 - [ ] Windows' animation effects off: nothing moves, everything still works.
 - [ ] Quit: the process is gone at once and there's no error in Windows' event log.
@@ -1832,6 +1996,34 @@ Use `--test [folder]`, so it never touches a real installation. Test the rest of
 
 The firewall point needs a person, because only a person can answer Windows' question. In the original, Yes was tried on a real PC: both rules were there and the phone connected. No, and removing the rules again, were still open when this was written.
 
+## 7.6 Checklist for updates
+
+You need two versions, the second one with a higher number, both signed with a **test key** that you make only for this. Never sign a higher test version with the real key: installed widgets would accept it.
+
+The website is a small script that answers as in 4.6 and can be told to answer wrongly. A test copy of the widget, built with the feature `snapshots`, reads the website's address and the test key's public half from its `--data` folder. No other build does that. For the phone, put the script's address into a test build. A virtual phone reaches the PC at `10.0.2.2`.
+
+**On the PC**, installed with `--test`:
+
+- [ ] The setup program asks once. After the answer, it never asks again, also not with the next version.
+- [ ] Say no, and watch the script: nobody asks it anything. "Check now" asks once.
+- [ ] Say yes: it asks about 30 seconds after the start, with only the version in it.
+- [ ] A pop-up tells about the new version, once. Clicking it opens the Updates page.
+- [ ] Install it: the bar moves, the widget closes and comes back, and the window closes by itself. The new version is in the exe and in Windows' list of installed apps, the settings are the same, and nothing is left in the temporary folder.
+- [ ] The same while the widget is hidden: it stays hidden.
+- [ ] A file with one changed byte: "The file isn't a genuine version", and the old widget keeps running.
+- [ ] No website, a wrong answer, and nothing newer: the three texts from 3.17 and 3.24.
+- [ ] A copy that isn't installed only offers the website.
+
+**On the phone:**
+
+- [ ] Nothing is asked before the yes.
+- [ ] It looks by itself while the page is closed, and shows the notification.
+- [ ] Without the permission to install, it explains, opens the settings, and goes on when you come back.
+- [ ] Say "Cancel" to Android's question: the button is back.
+- [ ] Say "Update": the notification about the new version comes, all steps are still on, and the phone is connected again.
+- [ ] The same app signed with another key is refused, with the right text.
+- [ ] A changed file never gets to Android's question.
+
 ---
 
 # Part 8. Mistakes to avoid
@@ -1882,10 +2074,14 @@ Each of these really happened while building it, or was found while testing.
 26. **The published project couldn't be built by anybody else.** One part of Rust had been added by hand long before, so it always worked on the PC where it was written, and nowhere else. Build once on a clean machine, or with a copy of the tools that has nothing extra.
 27. **The setup program didn't know its own shortcut** when the folder was written in its short form. It would have stayed behind after removing. The first build on GitHub's machine found it, because its temporary folder has a short name.
 
+**Updates**
+
+28. **An update that works looks like a crash on the phone.** Android ends the app without a word and shows the home screen. Say it before, and let the new version say that it's there.
+
 **Copying**
 
-28. **A button without an answer looks broken.** The code was copied, but nothing on the card said so. And when another program was using the clipboard, nothing was copied and nothing said that either.
-29. **Tests of the clipboard** overwrite what the user has copied. Run them in a window station of their own, which has its own clipboard.
+29. **A button without an answer looks broken.** The code was copied, but nothing on the card said so. And when another program was using the clipboard, nothing was copied and nothing said that either.
+30. **Tests of the clipboard** overwrite what the user has copied. Run them in a window station of their own, which has its own clipboard.
 
 ---
 
@@ -1893,7 +2089,7 @@ Each of these really happened while building it, or was found while testing.
 
 - Answering messages from the PC.
 - A signed setup program. Until then, Windows warns on other PCs before it starts. What's needed for a free signature is in 3.23.
-- Updates that arrive by themselves. For now, people start the newer setup program.
+- Updates of the phone app without Android's question. Only apps from a store can do that everywhere.
 - Tests of the step for one-time codes on real phones of different makers.
 - Tests with several screens, high contrast, a real touchpad, a real screen reader and Windows 10.
 - More than one phone at a time.

@@ -31,6 +31,7 @@ use windows::core::{PCWSTR, w};
 
 const CLASS: PCWSTR = w!("XNOTIX-Setup");
 const WM_NEWS: u32 = WM_APP + 1;
+const CLOSING: usize = 1;
 
 /// The window's size. The card in it is as high as its page needs.
 const WINDOW: (f32, f32) = (448.0, 700.0);
@@ -47,8 +48,12 @@ const CLOSE: Hit = Hit::Row(102, 0);
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Page {
     Welcome,
+    /// Asks whether the widget may look for new versions.
+    Updates,
     Working,
     Done,
+    /// The end of an update that the widget started. Closes by itself.
+    Updated,
     /// Asks before removing.
     Remove,
     Removed,
@@ -121,6 +126,11 @@ struct Setup {
     payload: Option<&'static Payload>,
     choices: Choices,
     asks_firewall: bool,
+    asks_updates: bool,
+    /// The widget started this, so there's nothing to ask.
+    is_update: bool,
+    /// The widget wasn't showing before that.
+    was_hidden: bool,
     delete_data: bool,
     installed: Option<String>,
     /// The widget is there with its old name.
@@ -159,6 +169,9 @@ impl Setup {
         let installed = places.installed_version();
         let is_renamed = installed.is_none() && places.old.folder().is_some();
         let page = if payload.is_some() { Page::Welcome } else { Page::Remove };
+        let settings = Settings::load(&places.data);
+        // Only for a widget that's there. Otherwise this is a normal setup program.
+        let is_update = options.is_update && installed.is_some();
         let mut setup = Self {
             stage: Stage::new(window, if payload.is_some() { "XNOTIX Setup" } else { "Remove XNOTIX" }),
             is_removing: payload.is_none(),
@@ -168,11 +181,15 @@ impl Setup {
                 // On at first. An update keeps what it was.
                 startup: if is_renamed { places.old.starts_with_windows() } else { installed.is_none() || places.starts_with_windows() },
                 desktop: places.has_desktop_link() || is_renamed && places.old.has_desktop_link(),
-                firewall: true,
+                firewall: !is_update,
+                updates: None,
             },
+            asks_updates: payload.is_some() && settings.check_updates.is_none(),
+            is_update,
+            was_hidden: options.was_hidden,
             asks_firewall: payload.is_some() && !firewall::is_allowed(&places.exe()),
             delete_data: false,
-            has_paired: Settings::load(&places.data).has_paired,
+            has_paired: settings.has_paired,
             installed,
             is_renamed,
             places,
@@ -224,7 +241,7 @@ impl Setup {
         self.leaving = self.drawn.take();
         self.content.jump(0.0);
         self.content.target = 1.0;
-        self.badge.target = if matches!(page, Page::Done | Page::Removed) { 1.0 } else { 0.0 };
+        self.badge.target = if matches!(page, Page::Done | Page::Updated | Page::Removed) { 1.0 } else { 0.0 };
         self.stage.hover = None;
         self.stage.focus = None;
         self.arrange();
@@ -265,8 +282,12 @@ impl Setup {
                 rows
             }
             Page::Remove => vec![row(Act::DeleteData, "Delete settings and pairing too", "Otherwise they're back if you install it again.", Kind::Switch(self.delete_data))],
+            Page::Updates => {
+                let note = "Only the version you have, and nothing about you or your phone. You always decide whether a new version is installed.";
+                vec![row(Act::Nothing, "What it sends", note, Kind::Plain)]
+            }
             Page::Failed => vec![row(Act::Nothing, "What went wrong", &self.problem, Kind::Plain)],
-            Page::Working | Page::Removed => vec![],
+            Page::Working | Page::Updated | Page::Removed => vec![],
         }
     }
 
@@ -283,6 +304,10 @@ impl Setup {
                 Some(old) if old == VERSION => ("Install again?".into(), vec![format!("Version {old} is already installed."), "Your settings stay.".into()], Some("Install again"), None),
                 Some(old) => ("Update XNOTIX".into(), vec![format!("From version {old} to {VERSION}."), "Your settings stay.".into()], Some("Update"), None),
             },
+            Page::Updates => {
+                let first = format!("XNOTIX can ask {} once a day", install::WEBSITE);
+                ("Look for updates?".into(), vec![first, "whether there's a new version.".into()], Some("Yes, once a day"), Some("No, thanks"))
+            }
             Page::Working => {
                 let step = match (self.step, self.is_removing) {
                     (Step::Closing, _) => "Closing the running widget",
@@ -291,8 +316,9 @@ impl Setup {
                     (Step::Entering, _) => "Updating the Start menu",
                     (Step::Asking, _) => "Windows is asking for permission",
                 };
-                (if self.is_removing { "Removing…" } else { "Installing…" }.into(), lines(&[step]), None, None)
+                (if self.is_removing { "Removing…" } else if self.is_update { "Updating…" } else { "Installing…" }.into(), lines(&[step]), None, None)
             }
+            Page::Updated => ("All set".into(), vec![format!("XNOTIX is now version {VERSION}."), "Everything else is as you left it.".into()], None, None),
             Page::Done if self.has_paired => ("All set".into(), lines(&["XNOTIX is installed.", "Your phone is still paired."]), Some("Open XNOTIX"), None),
             Page::Done => {
                 let left = if self.is_renamed { "Three steps on your phone are left." } else { "Two steps on your phone are left." };
@@ -427,11 +453,16 @@ impl Setup {
     }
 
     fn press(&mut self, hit: Hit) {
+        if self.page == Page::Updates && (hit == MAIN || hit == SECOND) {
+            (self.choices.updates, self.asks_updates) = (Some(hit == MAIN), false);
+            return self.work();
+        }
         if hit == CLOSE || hit == SECOND {
             return self.leave();
         }
         if hit == MAIN {
             return match self.page {
+                Page::Welcome if self.asks_updates => self.go(Page::Updates),
                 Page::Welcome | Page::Remove => self.work(),
                 Page::Failed => self.go(if self.is_removing { Page::Remove } else { Page::Welcome }),
                 Page::Done => {
@@ -454,6 +485,24 @@ impl Setup {
             Act::Nothing => {}
         }
         self.arrange();
+    }
+
+    /// Goes to work without showing the first page.
+    fn start_update(&mut self) {
+        if self.is_update {
+            self.work();
+            self.leaving = None;
+            self.content.jump(1.0);
+            self.height.jump(self.layout.height as f64);
+        }
+    }
+
+    /// Starts the new widget, shows for a moment that it worked, and closes.
+    fn finish_update(&mut self) {
+        self.report = None;
+        install::start(&self.places, self.was_hidden);
+        unsafe { SetTimer(Some(self.stage.window), CLOSING, 1_800, None) };
+        self.go(Page::Updated);
     }
 
     fn leave(&mut self) {
@@ -489,8 +538,10 @@ impl Setup {
             self.leaving = None;
         }
         if self.bar.is_resting() {
-            if let Some(page) = self.result.take() {
-                self.go(page);
+            match self.result.take() {
+                Some(Page::Done) if self.is_update => self.finish_update(),
+                Some(page) => self.go(page),
+                None => {}
             }
         }
         self.draw();
@@ -559,7 +610,7 @@ impl Setup {
                 if let (Some(icon), true) = (icon, opacity > 0.5) {
                     canvas.picture(icon, place, ICON * 0.22 * scale);
                 }
-                if badge > 0.01 && matches!(page, Page::Done | Page::Removed) {
+                if badge > 0.01 && matches!(page, Page::Done | Page::Updated | Page::Removed) {
                     let (x, y, r) = (place.right() - 5.0, place.bottom() - 5.0, 15.0 * badge.max(0.0));
                     canvas.circle(x, y + 1.0, r + 1.0, 0x33000000);
                     canvas.circle(x, y, r, GREEN);
@@ -594,6 +645,7 @@ impl Setup {
                 }
             }
             WM_NEWS => self.hear(),
+            WM_TIMER if w.0 == CLOSING => self.later.push(Later::Quit),
             WM_LBUTTONDOWN => {
                 s.shows_focus = false;
                 s.press = s.hit_at(x, y);
@@ -772,6 +824,8 @@ struct Options {
     wallpaper: Option<PathBuf>,
     at: Option<(i32, i32)>,
     is_silent: bool,
+    is_update: bool,
+    was_hidden: bool,
 }
 
 /// Does what the setup program, the uninstaller or the firewall helper are for, and returns true. The
@@ -801,12 +855,14 @@ pub fn takes_over(payload: Option<&'static Payload>) -> bool {
         wallpaper: value("--wallpaper").map(PathBuf::from),
         at: value("--at").and_then(|at| at.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))),
         is_silent: has("--silent"),
+        is_update: has("--update"),
+        was_hidden: has("--hidden"),
     };
     if options.is_silent {
         // Nobody is there to answer Windows' question about the firewall.
         let result = match payload {
             Some(payload) => {
-                let choices = Choices { startup: !has("--no-startup"), desktop: has("--desktop"), firewall: false };
+                let choices = Choices { startup: !has("--no-startup"), desktop: has("--desktop"), firewall: false, updates: has("--check-updates").then_some(true) };
                 install::install(&options.places, payload, choices, HWND::default(), &|_| {}).map(|report| {
                     if report.was_running {
                         install::start(&options.places, true);
@@ -821,9 +877,7 @@ pub fn takes_over(payload: Option<&'static Payload>) -> bool {
         std::process::exit(result.is_err() as i32);
     }
     unsafe { show(&options, payload) };
-    if payload.is_none() {
-        install::erase_copy();
-    }
+    install::erase_copy();
     // A normal exit can take seconds while Windows waits for screen readers.
     let _ = unsafe { TerminateProcess(GetCurrentProcess(), 0) };
     true
@@ -897,6 +951,9 @@ unsafe fn show(options: &Options, payload: Option<&'static Payload>) {
         } else {
             let _ = ShowWindow(window, SW_SHOW);
             let _ = SetForegroundWindow(window);
+        }
+        if options.is_update {
+            with_setup(Setup::start_update);
         }
         run();
     }

@@ -12,6 +12,7 @@
 //!   --wallpaper [file]    show this picture through the glass
 //!   --at [x,y]            put the windows here, even if it's outside the screen
 //!   --control             open the control center
+//!   --test [folder]       updates go here instead of to the installed widget
 
 #![windows_subsystem = "windows"]
 
@@ -39,6 +40,7 @@ mod spot;
 mod spring;
 mod stage;
 mod store;
+mod update;
 mod win;
 
 use app::{App, Later};
@@ -63,6 +65,7 @@ pub struct Options {
     pub is_hidden: bool,
     pub opens_control: bool,
     pub data: Option<PathBuf>,
+    pub test: Option<PathBuf>,
     pub import_code: Option<PathBuf>,
     pub theme: Option<String>,
     pub wallpaper: Option<PathBuf>,
@@ -82,6 +85,7 @@ impl Options {
             is_hidden: has("--hidden"),
             opens_control: has("--control"),
             data: value("--data").map(PathBuf::from),
+            test: value("--test").map(PathBuf::from),
             import_code: value("--import-code").map(PathBuf::from),
             theme: value("--theme"),
             wallpaper: value("--wallpaper").map(PathBuf::from),

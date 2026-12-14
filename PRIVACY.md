@@ -1,12 +1,14 @@
 # Privacy policy of XNOTIX
 
-XNOTIX shows the notifications of your Android phone on your own Windows PC. It has no server, no account, no ads and no statistics. The people who make it never receive any of your data.
+XNOTIX shows the notifications of your Android phone on your own Windows PC. Your notifications never go through a server. There's no account, there are no ads and no statistics about you.
 
-This applies to both parts, the widget for Windows and the app for Android, from version 1.0.0. Last changed on 14 December 2026.
+This applies to both parts, the widget for Windows and the app for Android, from version 1.1.0. Last changed on 14 December 2026.
 
 ## In short
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. You request it by pairing your phone with your PC. From then on, the phone sends its notifications to that PC, encrypted, inside your own network.
+
+Both parts can also look for new versions on the project's website, but only if you say yes to that. See [Updates](#updates).
 
 ## What goes from your phone to your PC
 
@@ -18,17 +20,29 @@ The PC sends back which notifications you cleared there, and its name, so the ap
 
 ## How it's sent
 
-- Only over your own network, directly between the two. Neither part contacts any other address on the internet.
+- Only over your own network, directly between the two. Your notifications never go to the internet.
 - Encrypted with AES-256-GCM. The key comes from the pairing code, which your PC makes and your phone scans.
 - If the PC has a new address, the phone asks for it in your network. That question holds no personal data, and only a PC with the same pairing code can give a valid answer.
+
+## Updates
+
+The setup program on the PC and the step **Look for updates** on the phone ask whether XNOTIX may look for new versions. Until you say yes, or click **Check now** or **Check for updates** yourself, it contacts no address on the internet. You can turn it off again at any time, on the PC under **Updates** in the control center.
+
+- **When:** once a day, and when you ask for it. A new version is only downloaded and installed after you click **Install it** or **Update**.
+- **What it sends:** whether it's the Windows or the Android part, and the version you have. Nothing about you, your devices or your notifications.
+- **To whom:** xeroxviper.tech, the website of this project. The connection is encrypted with HTTPS. Like every website, it sees the address your internet connection has. It doesn't save it.
+- **What the website saves:** one number for each file and day, which says how often it was downloaded and how many of those were updates.
+- **Who runs the website's computers:** [Vercel](https://vercel.com/legal/privacy-policy) for the pages, and [Cloudflare](https://www.cloudflare.com/privacypolicy/) for the files. They may keep technical records for a while, as their own policies say.
+
+XNOTIX only installs a new version that's signed with the project's own key, so nobody can slip you another program on the way.
 
 ## What's saved
 
 | Where | What | How long |
 |---|---|---|
 | PC, in memory only | Your notifications, and a history of the last 200 | Until you quit the widget. You can turn the history off. |
-| PC, `%APPDATA%\XNOTIX\settings.json` | Your settings, the names of the apps that have sent notifications, the phone's name, its last address, and the pairing code, encrypted for your Windows account | Until you delete it. Removing XNOTIX asks whether it should go too. |
-| Phone, in the app's private storage | The address of your PC and the pairing code | Until you remove the app. It isn't part of Android's backups. |
+| PC, `%APPDATA%\XNOTIX\settings.json` | Your settings, the names of the apps that have sent notifications, the phone's name, its last address, whether it looks for updates and when it last did, and the pairing code, encrypted for your Windows account | Until you delete it. Removing XNOTIX asks whether it should go too. |
+| Phone, in the app's private storage | The address of your PC, the pairing code, whether the app looks for updates and when it last did, and what's new in the next version | Until you remove the app. It isn't part of Android's backups. |
 
 Notifications are never written to a file. If you copy one, it's on the Windows clipboard like any other text. To draw the glass, the widget reads your desktop wallpaper, and that stays in memory too.
 
@@ -37,10 +51,12 @@ Notifications are never written to a file. If you copy one, it's on the Windows 
 | Permission | Why |
 |---|---|
 | Read notifications | To send them to your PC. It's the purpose of the app. |
-| Network | To reach your PC. |
+| Network | To reach your PC, and to look for updates if you want that. |
 | Camera | Only to scan the pairing code. The picture is never saved or sent. You can type the code instead. |
 | Accessibility service **Stay connected** | So that Android leaves the app running. It asks for no events and isn't allowed to read the screen. |
 | No battery limit, keep awake | So that notifications arrive while the phone sleeps. |
+| Install apps | Only for new versions of XNOTIX itself. Android asks you for this permission before the first update, and again before each one is installed. |
+| Show notifications | Only to say that there's a new version, or that it's in. Asked after you turn on **Look for updates**. |
 | Link with a device, for one-time codes | Optional. Android 15 and newer hide messages with codes from the app until you allow this. |
 
 You can take each of them away again in Android's settings.
@@ -51,7 +67,7 @@ It installs for your user only. With your permission, it adds a firewall rule th
 
 ## Other services
 
-XNOTIX uses none. If you download it or report a problem on GitHub, GitHub's own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement) applies there. Please don't post your pairing code or real notifications in a report.
+Apart from the website for updates, XNOTIX uses none. If you download it or report a problem on GitHub, GitHub's own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement) applies there. Please don't post your pairing code or real notifications in a report.
 
 ## Questions and changes
 

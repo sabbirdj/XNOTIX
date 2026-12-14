@@ -3,6 +3,7 @@
 use crate::card::CardView;
 use crate::control::{self, Act, Control, Facts, HistoryEntry, Kind, PAGES, Page, Value};
 use crate::glass::{Look, Wallpaper};
+use crate::install::{Places, VERSION, is_newer};
 use crate::list::{Key, Section};
 use crate::old_name::OldPlaces;
 use crate::panel::{Info, Panel};
@@ -14,11 +15,12 @@ use crate::spot::{Hit, State, WM_PRESSED};
 use crate::spring::Motion;
 use crate::stage::{self, Stage, place};
 use crate::store::{Change, Item, Store};
+use crate::update::{self, News, Release, Source};
 use crate::win::{self, Attention, MenuItem};
 use crate::{Options, qr};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
@@ -32,6 +34,7 @@ use windows::core::w;
 const WM_PHONE: u32 = WM_APP + 1;
 const WM_TRAY: u32 = WM_APP + 2;
 pub const WM_SHOW: u32 = WM_APP + 3;
+const WM_UPDATE: u32 = WM_APP + 5; // 4 is win::WM_LEAVE.
 
 const EVERY_MINUTE: usize = 1;
 const SETTLE: usize = 2;
@@ -46,6 +49,8 @@ const COPIED: usize = 9;
 
 const COUNT_STEP: f64 = 0.25;
 const HISTORY: usize = 200;
+/// The pop-up about a new version.
+const UPDATE: &str = "update";
 
 /// Waits until the app isn't busy, because Windows calls back while it's open.
 pub enum Later {
@@ -55,7 +60,8 @@ pub enum Later {
 
 pub enum Then {
     Card(String),
-    Main,
+    /// Whether the menu begins with the update.
+    Main { has_update: bool },
     Row(usize),
 }
 
@@ -85,6 +91,14 @@ pub struct App {
     previews: u32,
     /// The card whose code was just copied, and whether that worked.
     copied: Option<(String, bool)>,
+    places: Places,
+    source: Source,
+    update: update::State,
+    newest: Option<Release>,
+    /// Not before this time, in milliseconds since 1970. After a check that failed.
+    next_check: i64,
+    update_news: Receiver<News>,
+    tell_news: Sender<News>,
     taskbar_created: u32,
     pub later: Vec<Later>,
     /// How long each frame took, in microseconds, for tests.
@@ -121,7 +135,15 @@ impl App {
             let _ = unsafe { PostMessageW(Some(HWND(target as *mut _)), WM_PHONE, WPARAM(0), LPARAM(0)) };
         });
 
+        let (tell_news, update_news) = mpsc::channel();
         let mut app = Self {
+            places: Places::new(options.test.as_deref()),
+            source: Source::new(options.data.as_deref()),
+            update: update::State::Idle,
+            newest: None,
+            next_check: 0,
+            update_news,
+            tell_news,
             store: Store::default(),
             server,
             events,
@@ -586,6 +608,94 @@ impl App {
         self.panel.show(true);
     }
 
+    // Updates
+
+    fn is_updating(&self) -> bool {
+        matches!(self.update, update::State::Checking | update::State::Loading(_) | update::State::Starting)
+    }
+
+    /// Does something slow with the website, away from the windows.
+    fn update_in_background(&mut self, state: update::State, work: impl FnOnce(&Source, &dyn Fn(News)) + Send + 'static) {
+        if self.is_updating() {
+            return;
+        }
+        self.update = state;
+        let (source, send, target) = (self.source.clone(), self.tell_news.clone(), self.hidden.0 as isize);
+        std::thread::spawn(move || {
+            work(&source, &|news| {
+                let _ = send.send(news);
+                let _ = unsafe { PostMessageW(Some(HWND(target as *mut _)), WM_UPDATE, WPARAM(0), LPARAM(0)) };
+            });
+        });
+        self.refresh_control();
+    }
+
+    fn check_updates(&mut self, by_hand: bool) {
+        self.update_in_background(update::State::Checking, move |source, tell| tell(News::Checked { result: source.check(), by_hand }));
+    }
+
+    /// Looks once a day, but only if the user said yes to that.
+    fn check_daily(&mut self) {
+        if self.settings.check_updates != Some(true) || win::now() < self.next_check {
+            return;
+        }
+        let since = win::now() - self.settings.update_checked;
+        // After a restart, the widget doesn't know anymore what's in the version that it told about.
+        let has_forgotten = self.newest.is_none() && self.update != update::State::Newest && is_newer(&self.settings.update_told, VERSION);
+        if !(0..update::DAY).contains(&since) || has_forgotten {
+            self.check_updates(false);
+        }
+    }
+
+    fn install_update(&mut self) {
+        let Some(release) = self.newest.clone().filter(|_| update::can_install(&self.places)) else { return };
+        let (places, is_hidden) = (self.places.clone(), !self.panel.stage.is_visible);
+        self.update_in_background(update::State::Loading(0.0), move |source, tell| {
+            let result = source.install(&release, &places, is_hidden, &|part| tell(News::Got(part)));
+            tell(result.map_or_else(News::Failed, |_| News::Started));
+        });
+    }
+
+    fn hear_update(&mut self) {
+        while let Ok(news) = self.update_news.try_recv() {
+            self.update = match news {
+                News::Checked { result: Ok(newest), .. } => {
+                    self.settings.update_checked = win::now();
+                    self.save_soon();
+                    self.newest = newest;
+                    if self.newest.is_some() { update::State::Idle } else { update::State::Newest }
+                }
+                News::Checked { result: Err(problem), by_hand } => {
+                    self.next_check = win::now() + update::RETRY;
+                    // Nobody has asked, so nobody needs to know.
+                    if by_hand { update::State::Failed(problem) } else { update::State::Idle }
+                }
+                News::Got(part) => update::State::Loading(part),
+                News::Failed(problem) => update::State::Failed(problem),
+                News::Started => update::State::Starting,
+            };
+        }
+        self.tell_update();
+        self.refresh_control();
+    }
+
+    /// Says once that there's a new version, when it doesn't disturb.
+    fn tell_update(&mut self) {
+        let Some(version) = self.newest.as_ref().map(|n| n.version.clone()).filter(|v| *v != self.settings.update_told) else { return };
+        let is_seen = self.control.as_ref().is_some_and(|c| c.page == Page::Updates);
+        if !is_seen {
+            let is_busy = win::attention() != Attention::Normal && self.options.data.is_none();
+            if is_busy || !self.settings.popups || policy::is_quiet(&self.settings, win::clock()) {
+                return;
+            }
+            let (title, text) = (format!("XNOTIX {version} is here"), "Click to see what's new.".into());
+            let view = CardView { key: UPDATE.into(), app: "✨".into(), title, text, when: "now".into(), ..Default::default() };
+            self.pop_up(Popup { view, conversation: None, left: self.settings.seconds.max(10.0), is_own: true });
+        }
+        self.settings.update_told = version;
+        self.save_soon();
+    }
+
     // What the user does
 
     fn clear(&mut self, keys: &[String]) {
@@ -706,6 +816,10 @@ impl App {
 
     fn press_popup(&mut self, hit: Hit) {
         match hit {
+            Hit::Card(key) if key == UPDATE => {
+                self.popups.remove(&key);
+                self.open_control(Page::Updates);
+            }
             Hit::Card(key) => match self.settings.click {
                 ClickAction::Expand if !self.popups.shown.iter().any(|p| p.view.key == key && p.is_own) => {
                     for popup in self.popups.shown.iter_mut().filter(|p| p.view.key == key) {
@@ -775,7 +889,12 @@ impl App {
     }
 
     fn main_menu(&mut self, place: POINT) {
-        let items = vec![
+        let mut items = match &self.newest {
+            Some(newest) => vec![MenuItem::new(format!("Update to {}", newest.version)), MenuItem::line()],
+            None => vec![],
+        };
+        let has_update = !items.is_empty();
+        items.extend([
             MenuItem::new(if self.panel.stage.is_visible { "Hide widget" } else { "Show widget" }),
             MenuItem::new("Control center"),
             MenuItem::line(),
@@ -785,8 +904,8 @@ impl App {
             MenuItem::new("Pair a phone"),
             MenuItem::line(),
             MenuItem::new("Quit"),
-        ];
-        self.later.push(Later::Menu { items, place, then: Then::Main });
+        ]);
+        self.later.push(Later::Menu { items, place, then: Then::Main { has_update } });
     }
 
     pub fn menu_chosen(&mut self, then: Then, chosen: Option<usize>) {
@@ -795,7 +914,8 @@ impl App {
         match then {
             Then::Card(key) => self.card_menu_chosen(&key, chosen),
             Then::Row(row) => self.change(row, Value::Number(chosen as f64), true),
-            Then::Main => match chosen {
+            Then::Main { has_update: true } if chosen < 2 => self.open_control(Page::Updates),
+            Then::Main { has_update } => match chosen - if has_update { 2 } else { 0 } {
                 0 if self.panel.stage.is_visible => self.hide_panel(),
                 0 => self.panel.show(true),
                 1 => self.open_control(Page::Overview),
@@ -910,8 +1030,18 @@ impl App {
             overlap: self.panel.stage.is_visible && win::overlap(&self.panel.closed_area(), &self.popups.first_area()),
             icons: self.settings.apps.keys().filter_map(|pkg| Some((pkg.clone(), self.store.icon(pkg)?.clone()))).collect(),
             history: &self.history,
-            memory: format!("XNOTIX {}, made in Rust.", env!("CARGO_PKG_VERSION")),
+            memory: format!("XNOTIX {VERSION}, made in Rust."),
+            update: self.update,
+            update_color: match self.update {
+                update::State::Failed(_) => colors.attention,
+                update::State::Newest => colors.good,
+                _ if self.newest.is_some() => colors.accent,
+                _ => colors.text_secondary,
+            },
+            newest: self.newest.as_ref(),
+            can_install: update::can_install(&self.places),
         };
+        control.has_update = self.newest.is_some();
         control.set_rows(control::rows(control.page, control.app.as_deref(), &self.settings, &facts));
         self.control = Some(control);
     }
@@ -1051,6 +1181,10 @@ impl App {
                 }
             }
             Act::ClearHistory => self.history.clear(),
+            Act::OpenUpdates => self.open_control(Page::Updates),
+            Act::CheckUpdates => self.check_updates(true),
+            Act::InstallUpdate => self.install_update(),
+            Act::OpenWebsite => win::open_page(update::WEBSITE),
             Act::Reset => {
                 let apps: Vec<(String, String)> = self.settings.apps.iter().map(|(pkg, a)| (pkg.clone(), a.name.clone())).collect();
                 self.settings.reset();
@@ -1094,6 +1228,7 @@ impl App {
         match message {
             WM_PHONE => self.phone_events(),
             WM_SHOW => self.panel.show(true),
+            WM_UPDATE => self.hear_update(),
             // The installer replaces or removes the widget.
             win::WM_LEAVE => {
                 self.later.push(Later::Quit);
@@ -1139,6 +1274,8 @@ impl App {
                 self.store.wake(win::now());
                 self.react();
                 self.check_quiet();
+                self.check_daily();
+                self.tell_update();
             }
             KNOCK => {
                 stop_timer(self.hidden, KNOCK);
@@ -1424,7 +1561,7 @@ impl App {
             WM_MOVE => (c.stage.x, c.stage.y) = (px, py),
             WM_GETMINMAXINFO => {
                 let info = unsafe { &mut *(l.0 as *mut MINMAXINFO) };
-                info.ptMinTrackSize = POINT { x: (640.0 * c.stage.scale) as i32, y: (540.0 * c.stage.scale) as i32 };
+                info.ptMinTrackSize = POINT { x: (640.0 * c.stage.scale) as i32, y: (580.0 * c.stage.scale) as i32 };
             }
             WM_DPICHANGED => {
                 let area = unsafe { *(l.0 as *const RECT) };

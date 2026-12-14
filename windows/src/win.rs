@@ -220,6 +220,12 @@ pub fn pointer() -> POINT {
     point
 }
 
+/// Opens a web page in the user's browser.
+pub fn open_page(address: &str) {
+    let address = wide(address);
+    unsafe { ShellExecuteW(None, w!("open"), PCWSTR(address.as_ptr()), None, None, SW_SHOWNORMAL) };
+}
+
 // Time
 
 /// Milliseconds since 1970, like the phone's times.

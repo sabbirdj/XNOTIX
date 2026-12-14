@@ -18,7 +18,7 @@
 
 </div>
 
-XNOTIX has two parts: a small widget for Windows and an app for Android. They talk to each other **directly over your own Wi-Fi**, encrypted. There's no account, no server and no Bluetooth, and nothing goes over the internet.
+XNOTIX has two parts: a small widget for Windows and an app for Android. They talk to each other **directly over your own Wi-Fi**, encrypted. There's no account and no Bluetooth, and your notifications never go over the internet.
 
 ## See it move
 
@@ -47,6 +47,7 @@ XNOTIX has two parts: a small widget for Windows and an app for Android. They ta
 - Uses about 28 MB of memory, and no processor time while nothing moves.
 - **Connects again by itself** after Wi-Fi was gone, the PC slept, or your router gave it another address.
 - Delivers what you missed during a short gap.
+- **Updates itself with one click**, if you want that. It only installs versions with the project's own signature.
 
 <img src="docs/images/widget.png" alt="Three steps: one stack, the stack opened and grouped by app, and one app opened with all of its messages.">
 
@@ -59,8 +60,9 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 ### 1. On the PC
 
 1. Download [**XNOTIX-Setup.exe**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX-Setup.exe) and open it. Everything else is on the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest).
-2. Click **Install**. Windows asks once for permission, so that your phone can get through the firewall. Choose **Yes**.
-3. Click **Open XNOTIX**. The widget shows a QR code.
+2. Click **Install**. XNOTIX asks whether it may look for new versions once a day. You can change that at any time.
+3. Windows asks once for permission, so that your phone can get through the firewall. Choose **Yes**.
+4. Click **Open XNOTIX**. The widget shows a QR code.
 
 > [!NOTE]
 > Windows may say "Windows protected your PC", because the setup program doesn't have a Windows signature yet. Choose **More info**, then **Run anyway**. If **Smart App Control** is on, Windows may block the program completely. In both cases you can also [build it yourself](#build-it-yourself).
@@ -79,6 +81,7 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 | **Stay connected** | An accessibility service that does nothing else. Android doesn't stop an app while one is on. |
 | **Run while the phone sleeps** | Takes away the battery limit, so notifications arrive with the screen off. |
 | **Show one-time codes** | Only if you want it, and only on Android 15 and newer, which hide messages with codes from other apps. Android asks you to link the app with a device. It doesn't offer PCs there, so choose your own Wi-Fi. |
+| **Look for updates** | Only if you want it. The app asks the project's website once a day whether there's a new version. |
 
 <img src="docs/images/phone-app.png" alt="The phone app: not paired yet, connected, and connected in dark mode.">
 
@@ -94,11 +97,12 @@ The release page shows the SHA-256 of each file. This shows the one of your file
 Get-FileHash "$HOME\Downloads\XNOTIX-Setup.exe"
 ```
 
-The phone app is signed with the project's own key. Android only installs an update that has the same signature.
+Both files are signed with the project's own key. Android only installs an update of the app that has the same signature, and the widget checks the same before it opens a new setup program.
 
 ### Update and remove
 
-- **Update:** open the newer setup program. Your settings and the pairing stay.
+- **Update:** from version 1.1.0 on, XNOTIX tells you when there's a new one, if you allowed it to look. On the PC, click **Install it** under **Updates** in the control center. On the phone, tap **Update** in the app. Your settings and the pairing stay. You can also open the newer setup program or APK yourself, as before.
+- **From 1.0.0:** that version can't look for new ones yet, so install 1.1.0 by hand once, on the PC and on the phone.
 - **Remove:** in Windows, go to **Settings > Apps > Installed apps** and remove XNOTIX. It asks whether your settings should go too.
 - **What's on your PC:** the setup program installs for your user only. It adds a folder with the widget and the phone app, a shortcut in the Start menu, and an entry under Installed apps. The start with Windows, a shortcut on the desktop and the firewall rule are up to you. Removing it takes all of that away again.
 
@@ -141,6 +145,7 @@ Open the stack and click the gear, or right-click the icon next to the clock. Ev
 | **Rules** | Do something special with notifications that contain certain words |
 | **History** | The last 200 notifications, until you quit |
 | **Widget and system** | When things become a stack, start with Windows, a key that shows the widget, reset |
+| **Updates** | See what's new and install it, look for updates now or once a day |
 
 <img src="docs/images/control-center-pages.png" alt="The pages Animation, Pop-ups, Quiet time and Apps.">
 
@@ -148,12 +153,13 @@ Open the stack and click the gear, or right-click the icon next to the clock. Ev
 
 Notifications are private, so here is exactly what happens with them.
 
-- **They only go from your phone to your PC.** Neither program contacts a server. There are no ads, no statistics and no account.
+- **They only go from your phone to your PC**, never to a server. There are no ads, no account and no statistics about you.
 - **They're encrypted on the way** with AES-256-GCM. The key comes from a random pairing code with 80 bits, which your PC makes and your phone scans. Recorded messages can't be replayed, changed or put in another order.
 - **They're never saved on the PC.** The history is only kept in memory, and you can turn it off.
 - **The pairing code is saved encrypted** on the PC, so only your Windows account can read it. On the phone it's in the app's own private storage.
 - **The firewall rule is narrow:** one port, for this program, and only for devices in your own network.
 - **One-time codes stay hidden until you decide otherwise.** Android 15 and newer hide messages with codes from apps like this one. **Show one-time codes** in the phone app changes that, and turns it off again too. Then everyone who can see your PC's screen can also see the codes.
+- **It only looks for updates if you say yes.** Then both parts ask xeroxviper.tech once a day whether there's a newer version, and send nothing but the version you have. Before the widget opens a new version, it checks the project's signature and that the version is really newer. So even somebody who takes over the website can't give you another program.
 - **The accessibility service can't see anything.** It asks for no events and isn't allowed to read the screen, as [its settings](android/app/src/main/res/xml/stay_connected.xml) show. It's only there so that Android leaves the app running.
 
 The [privacy policy](PRIVACY.md) has the same in full, with everything that's saved and every permission.
@@ -169,7 +175,7 @@ The Windows programs aren't signed yet. XNOTIX is applying to the [SignPath Foun
 - **What gets signed:** only the widget and the setup program, built by [GitHub Actions](.github/workflows/build.yml) from the source code in this repository.
 - **Committers and reviewers:** [the owner of this repository](https://github.com/sabbirdj)
 - **Approvers:** [the owner of this repository](https://github.com/sabbirdj). Each release needs their approval before it's signed.
-- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. What it sends from your phone to your PC is in the [privacy policy](PRIVACY.md).
+- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. What it sends from your phone to your PC, and how it looks for updates if you allow that, is in the [privacy policy](PRIVACY.md).
 
 Found a program that's signed in this project's name but doesn't belong to it, or does something it shouldn't? Please [report it](https://github.com/sabbirdj/XNOTIX/issues).
 
@@ -183,6 +189,7 @@ Found a program that's signed in this project's name but doesn't belong to it, o
 | It loses the connection when the phone sleeps | Turn on **Stay connected** and **Run while the phone sleeps** in the app, and check the phone's own battery settings. |
 | It stopped after **Force stop** | Android turns the accessibility service off then. Turn **Stay connected** on again. |
 | No pop-ups | Is Do not disturb on, or a full-screen app open? |
+| An update says **That didn't work** | Try again later, or download the newest version from the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest). Your settings stay. |
 | **Sensitive notification content hidden** | Android hides a one-time code. Turn on **Show one-time codes** in the phone app. |
 
 ## How it works
@@ -200,7 +207,7 @@ flowchart LR
 
 - The **phone app** gets every notification from Android and opens a connection to the PC. If the PC has a new address, it asks for it in the network. Only a PC with the same pairing code can give a valid answer.
 - The **widget** waits for the phone, groups what arrives, applies your rules and draws everything. When you clear something, it tells the phone.
-- The **setup program** is one file with both parts inside. It installs for your user only.
+- The **setup program** is one file with both parts inside. It installs for your user only. An update is the same file: the widget gets it, checks its signature and starts it.
 
 The widget uses Windows' own functions directly, without a web view or a UI framework. All motion comes from springs, so it can be interrupted at any time. The [full build guide](docs/full_build.md) describes every part in words: the protocol, all sizes and colors, the rules, the tests, and the mistakes made along the way.
 
@@ -235,6 +242,12 @@ Both files are then in the folder `dist`. GitHub makes the same build [for every
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File android\build.ps1 -Keystore C:\keys\my.keystore -Alias my-key
+```
+
+**Updates for your own version.** The widget only takes updates that are signed with the key in `windows/assets/update-key.bin`. To use your own RSA key, put its public half there with `windows\sign-update.ps1 -SaveKey`, change the website's address in [update.rs](windows/src/update.rs) and [Updates.kt](android/app/src/main/kotlin/app/xnotix/Updates.kt), and build the setup program with the key:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\build.ps1 -Keystore C:\keys\my.keystore
 ```
 
 **Run the tests** in the folder `windows`, after you've built it once:
@@ -274,6 +287,7 @@ android/               the phone app
   libs/                ZXing, which reads QR codes
 windows/               the widget and the setup program
   build.ps1            makes dist/XNOTIX-Setup.exe
+  sign-update.ps1      signs it, so that older versions accept it as an update
   src/                 one file for each job
     phone.rs           the connection to the phone
     store.rs           which notifications there are, and how they're grouped
@@ -282,6 +296,7 @@ windows/               the widget and the setup program
     panel.rs popups.rs the widget and the pop-ups
     control.rs         the control center
     glass.rs spring.rs the glass and the motion
+    update.rs          looking for new versions, and checking them
     setup.rs install.rs firewall.rs   the setup program
 .github/workflows/     builds and tests every change on GitHub
 docs/
@@ -294,7 +309,6 @@ tools/demo-phone.js    a pretend phone for trying things out
 
 - Answering messages from the PC
 - A Windows signature for the setup program, see the [code signing policy](#code-signing-policy)
-- Updates that arrive by themselves
 - More than one phone at a time
 - iPhones, because iOS doesn't let an app read the notifications of other apps
 - Tests on Windows 10, with several screens, and with high contrast
