@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.content.Context
 import android.net.Uri
@@ -24,7 +24,7 @@ data class Pairing(val address: String, val code: String) {
         /** Reads the widget's QR code, or returns null if it's some other code. */
         fun fromLink(link: String): Pairing? {
             val uri = Uri.parse(link)
-            if (uri.scheme != "phonenotify" || uri.host != "pair") return null
+            if (uri.scheme != "xnotix" || uri.host != "pair") return null
             val address = uri.getQueryParameter("pc").orEmpty()
             val code = normalizeCode(uri.getQueryParameter("code").orEmpty())
             return if (address.isEmpty() || code.length != CODE_LENGTH) null else Pairing(address, code)

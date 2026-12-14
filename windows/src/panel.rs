@@ -5,7 +5,7 @@ use crate::glass::{Look, Panes};
 use crate::list::CardList;
 use crate::phone::Status;
 use crate::qr::Squares;
-use crate::settings::{PanelPlace, Settings};
+use crate::settings::{Place, Settings};
 use crate::spot::{Hit, Spot, State};
 use crate::spring::Spring;
 use crate::stage::Stage;
@@ -16,6 +16,10 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Around the cards, where the shadows are drawn.
 const MARGIN: f32 = 20.0;
 const EDGE_GAP: f32 = 12.0;
+/// The card for an empty widget.
+const NOTICE: f32 = 88.0;
+/// About as high as the closed stack.
+const CLOSED: f32 = 110.0;
 const LEAST_HEIGHT: f32 = 320.0;
 /// The buttons above the cards, which show while the stack is open.
 const BAR: f32 = 40.0;
@@ -54,7 +58,7 @@ impl Info {
             Status::Connected => ("You're all caught up".into(), format!("New notifications on {} show here.", self.device)),
             Status::Waiting => (self.status_text(), "It connects by itself on the same network.".into()),
             Status::WrongCode => (self.status_text(), "Click here to pair it again.".into()),
-            Status::OldApp => (self.status_text(), "Phone Notify there is older than this widget.".into()),
+            Status::OldApp => (self.status_text(), "Install XNOTIX there. It replaces Phone Notify.".into()),
             Status::PortInUse => (self.status_text(), "Only one can listen to your phone.".into()),
         }
     }
@@ -65,6 +69,29 @@ pub struct Grab {
     pointer: POINT,
     window: (i32, i32),
     pub is_moving: bool,
+}
+
+/// Where the window goes for one of the nine places. The edges are between the cards and the side of the screen.
+fn corner(place: Place, width: f32, edge: (f32, f32), area: &RECT, scale: f32) -> (i32, i32) {
+    let pixels = |units: f32| (units * scale) as i32;
+    let edge_x = edge.0.min(((area.right - area.left) as f32 / scale - width).max(0.0));
+    let x = match place.index() % 3 {
+        0 => area.left - pixels(MARGIN - edge_x),
+        1 => (area.left + area.right - pixels(width + 2.0 * MARGIN)) / 2,
+        _ => area.right - pixels(width + MARGIN + edge_x),
+    };
+    // In the middle and at the bottom, the window is as high as the screen and the cards start further down in it.
+    let top = if place.index() / 3 == 0 { edge.1 } else { EDGE_GAP };
+    (x, area.top - pixels(MARGIN - top))
+}
+
+/// How much further down the cards start, in a window with this much room for them.
+fn lowered(row: usize, room: f32, height: f32) -> f32 {
+    match row {
+        0 => 0.0,
+        1 => ((room - height) / 2.0).max(0.0),
+        _ => (room - height).max(0.0),
+    }
 }
 
 pub struct Panel {
@@ -83,6 +110,15 @@ pub struct Panel {
     last_thread: Option<String>,
     empty: Spring,
     pub grab: Option<Grab>,
+    /// 0 grows down from the top, 1 stays in the middle and 2 grows up from the bottom.
+    row: usize,
+    /// Between the lowest card and the bottom of the screen, when it grows up from there.
+    edge: f32,
+    /// How much further down the cards start because of that.
+    down: Spring,
+    /// The window is somewhere else now, so the cards don't move there.
+    has_jumped: bool,
+    pairing_height: f32,
     /// Dragging doesn't move the widget.
     pub is_locked: bool,
 }
@@ -102,19 +138,21 @@ impl Panel {
             last_thread: None,
             empty: Spring::fine(0.0).calm().response(0.5),
             grab: None,
+            row: 0,
+            edge: 0.0,
+            down: Spring::new(0.0),
+            has_jumped: true,
+            pairing_height: 0.0,
             is_locked: false,
         }
     }
 
-    /// Uses the saved position, or a side of the screen.
+    /// Uses the place it was dragged to, or one of the nine places. Nothing here depends on the pop-ups.
     pub fn place(&mut self, settings: &Settings, test_place: Option<(i32, i32)>) {
         let screens = win::screens();
         let Some(main) = screens.first() else { return };
         let scale = win::scale_of(main);
         let width = settings.width as f32 + 2.0 * MARGIN;
-        let right = main.area.right - ((width - MARGIN + EDGE_GAP) * scale) as i32;
-        let left = main.area.left - ((MARGIN - EDGE_GAP) * scale) as i32;
-        let top = main.area.top - ((MARGIN - EDGE_GAP) * scale) as i32;
 
         let saved = settings.left.zip(settings.top).map(|(x, y)| ((x as f32 * scale) as i32, (y as f32 * scale) as i32));
         // The saved place may be on a screen that's no longer there.
@@ -122,12 +160,13 @@ impl Panel {
             let middle = POINT { x: x + (width * scale / 2.0) as i32, y: y + (40.0 * scale) as i32 };
             screens.iter().any(|s| middle.x >= s.bounds.left && middle.x < s.bounds.right && middle.y >= s.bounds.top && middle.y < s.bounds.bottom)
         };
-        (self.stage.x, self.stage.y) = match (test_place, settings.panel_place) {
-            (Some(place), _) => place,
-            (None, PanelPlace::TopLeft) => (left, top),
-            (None, PanelPlace::TopRight) => (right, top),
-            (None, PanelPlace::Free) => saved.filter(is_reachable).unwrap_or((right, top)),
-        };
+        let dragged = saved.filter(is_reachable).filter(|_| settings.panel_place.fixed().is_none());
+        let place = settings.panel_place.fixed().unwrap_or(Place::TopRight);
+        let edges = (settings.panel_edge_x as f32, settings.panel_edge_y as f32);
+        (self.stage.x, self.stage.y) = test_place.or(dragged).unwrap_or_else(|| corner(place, settings.width as f32, edges, &main.area, scale));
+        self.row = if dragged.is_some() { 0 } else { place.index() / 3 };
+        self.edge = edges.1;
+        self.has_jumped = true;
         self.list.left = MARGIN as f64;
         self.list.width = settings.width;
         self.fit();
@@ -139,8 +178,33 @@ impl Panel {
         let screen = win::screen_at(POINT { x: s.x + 60, y: s.y + 60 });
         s.scale = win::scale_of(&screen);
         s.w = ((self.list.width as f32 + 2.0 * MARGIN) * s.scale).round() as i32;
-        s.h = (screen.area.bottom - s.y).max((LEAST_HEIGHT * s.scale) as i32);
+        // Below the lowest card there's only room for its shadow.
+        let below = if self.row == 2 { ((self.edge - MARGIN).max(0.0) * s.scale) as i32 } else { 0 };
+        s.h = (screen.area.bottom - below - s.y).max((LEAST_HEIGHT * s.scale) as i32);
         s.is_dirty = true;
+    }
+
+    /// The room for cards of this height, and for what's above them.
+    fn room(&self, above: f32) -> f32 {
+        let below = if self.row == 2 { self.edge.min(MARGIN) } else { EDGE_GAP };
+        self.stage.height() - MARGIN - above - below
+    }
+
+    /// Decides how far down the cards start. They stay at their edge of the screen while they come, go and open.
+    fn settle(&mut self) {
+        let above = if self.is_open && !self.is_pairing { BAR + BAR_GAP } else { 0.0 };
+        let height = if self.is_pairing { self.pairing_height } else { self.list.cards_height().map_or(NOTICE, |h| h as f32) };
+        self.down.target = lowered(self.row, self.room(above), height) as f64;
+        if std::mem::take(&mut self.has_jumped) {
+            self.down.jump(self.down.target);
+        }
+    }
+
+    /// About where the closed stack is on the screen.
+    pub fn closed_area(&self) -> RECT {
+        let s = &self.stage;
+        let top = MARGIN + lowered(self.row, self.room(0.0), CLOSED);
+        s.to_screen(Rect::new(self.list.left as f32, top, self.list.width as f32, CLOSED))
     }
 
     pub fn show(&mut self, activate: bool) {
@@ -148,6 +212,7 @@ impl Panel {
         self.stage.is_visible = true;
         self.stage.is_dirty = true;
         if !was_visible {
+            self.has_jumped = true;
             self.list.play_entrance();
         }
         unsafe {
@@ -188,7 +253,7 @@ impl Panel {
     }
 
     fn list_top(&self) -> f32 {
-        MARGIN - LIST_SPACE + (BAR + BAR_GAP) * self.bar.value as f32
+        MARGIN - LIST_SPACE + (BAR + BAR_GAP) * self.bar.value as f32 + self.down.value as f32
     }
 
     fn view(&self) -> Rect {
@@ -217,6 +282,10 @@ impl Panel {
         }
         if !grab.is_moving {
             grab.is_moving = true;
+            // Where it's dragged to, it grows down from the top again. The cards stay under the pointer.
+            grab.window.1 += (self.down.value as f32 * s.scale).round() as i32;
+            self.row = 0;
+            self.down.jump(0.0);
             s.press = None;
             self.list.cancel_swipe();
         }
@@ -225,12 +294,15 @@ impl Panel {
         true
     }
 
-    /// Returns true if the widget was dragged to another place.
+    /// Returns true if the widget was dragged.
     pub fn drop(&mut self) -> bool {
-        self.grab.take().is_some_and(|g| g.is_moving && g.window != (self.stage.x, self.stage.y))
+        self.grab.take().is_some_and(|g| g.is_moving)
     }
 
     fn scroll_limit(&self) -> f64 {
+        if self.down.target > 0.0 {
+            return 0.0; // There's room left.
+        }
         (self.list.height() + 14.0 - self.view().h as f64).max(0.0)
     }
 
@@ -258,7 +330,7 @@ impl Panel {
 
     pub fn is_moving(&self) -> bool {
         self.stage.is_visible
-            && (self.list.is_moving() || [&self.scroll, &self.bar, &self.ask_all, &self.ask_thread, &self.empty].iter().any(|s| !s.is_resting()))
+            && (self.list.is_moving() || [&self.scroll, &self.bar, &self.down, &self.ask_all, &self.ask_thread, &self.empty].iter().any(|s| !s.is_resting()))
     }
 
     pub fn step(&mut self, seconds: f64, is_empty: bool) {
@@ -268,6 +340,8 @@ impl Panel {
         self.scroll.step(seconds, motion);
         self.bar.target = if self.is_open && !self.is_pairing { 1.0 } else { 0.0 };
         self.bar.step(seconds, motion);
+        self.settle();
+        self.down.step(seconds, motion);
         self.ask_all.step(seconds, motion);
         self.ask_thread.step(seconds, motion);
         // Waits until the last card is gone.
@@ -283,7 +357,7 @@ impl Panel {
     /// The buttons above the cards: show less, clear all and the control center.
     fn bar_rects(&self, info: &Info) -> (Rect, Option<Rect>, Rect) {
         let right = self.stage.width() - MARGIN;
-        let y = MARGIN - 14.0 * (1.0 - self.bar.value as f32);
+        let y = MARGIN + self.down.value as f32 - 14.0 * (1.0 - self.bar.value as f32);
         let menu = Rect::new(right - BAR, y, BAR, BAR);
         let clear = info.can_clear.then(|| {
             let width = BAR + 24.0 * self.ask_all.value.max(0.0) as f32;
@@ -296,6 +370,10 @@ impl Panel {
         if !self.stage.is_visible {
             return;
         }
+        if self.is_pairing {
+            self.pairing_height = Pairing::new(self.view(), info).card.h;
+        }
+        self.settle();
         let (fold, clear, menu) = self.bar_rects(info);
         let view = self.view();
         let bar = self.bar.value.clamp(0.0, 1.0) as f32;
@@ -305,7 +383,7 @@ impl Panel {
         let up = (self.scroll.value - view.y as f64) as f32;
         let empty = self.empty.value as f32;
         let notice = info.notice();
-        let notice_rect = Rect::new(MARGIN, view.y + LIST_SPACE, view.w - 2.0 * MARGIN, 88.0);
+        let notice_rect = Rect::new(MARGIN, view.y + LIST_SPACE, view.w - 2.0 * MARGIN, NOTICE);
 
         // What can be pressed is worked out first, so that the focus ring is in the right place.
         let mut spots = vec![];
@@ -410,7 +488,7 @@ struct Pairing {
 }
 
 const SQUARE: f32 = 5.0;
-const HELP: &str = "In the Phone Notify app, tap Scan QR code and point your phone here. Both must be on the same network.";
+const HELP: &str = "In the XNOTIX app, tap Scan QR code and point your phone here. Both must be on the same network.";
 
 impl Pairing {
     fn new(view: Rect, info: &Info) -> Self {
@@ -433,8 +511,8 @@ impl Pairing {
     /// What to do, or what's wrong.
     fn help(info: &Info) -> &'static str {
         match info.status {
-            Status::WrongCode => "Your phone used a different code. Scan this one in the Phone Notify app.",
-            Status::OldApp => "The app on your phone is older than this widget. Install the newest Phone Notify there first.",
+            Status::WrongCode => "Your phone used a different code. Scan this one in the XNOTIX app.",
+            Status::OldApp => "The app on your phone is too old. Install XNOTIX there first. It replaces Phone Notify.",
             Status::PortInUse => "Another widget is already listening to your phone. Close it first.",
             _ => HELP,
         }
@@ -496,5 +574,55 @@ impl Pairing {
             canvas.fill(rect, 15.0, if hover == Some(&hit) { colors.control_hover } else { colors.control });
             canvas.text_centered(&text(label, TextStyle::one(Font::Normal, 13.0), rect.w), rect, colors.text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1032 };
+
+    /// The cards' place on the screen, as left, right and top, in units.
+    fn cards(place: Place, width: f32, edge: (f32, f32), scale: f32) -> (f32, f32, f32) {
+        let (x, y) = corner(place, width, edge, &SCREEN, scale);
+        let left = x as f32 / scale + MARGIN;
+        (left, left + width, y as f32 / scale + MARGIN)
+    }
+
+    #[test]
+    fn nine_places_keep_their_distance() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let right = 1920.0 / scale;
+            for place in Place::ALL {
+                let (from, to, top) = cards(*place, 356.0, (30.0, 50.0), scale);
+                let is_close = |a: f32, b: f32| assert!((a - b).abs() < 2.0, "{place:?} at {scale}: {a} {b}");
+                match place.index() % 3 {
+                    0 => is_close(from, 30.0),
+                    1 => is_close(from, right - to),
+                    _ => is_close(to, right - 30.0),
+                }
+                is_close(top, if place.index() < 3 { 50.0 } else { EDGE_GAP });
+            }
+        }
+    }
+
+    #[test]
+    fn a_big_distance_stays_on_a_small_screen() {
+        let small = RECT { left: 0, top: 0, right: 600, bottom: 800 };
+        let (x, _) = corner(Place::TopRight, 356.0, (400.0, 12.0), &small, 1.0);
+        assert!(x as f32 + MARGIN >= 0.0);
+    }
+
+    #[test]
+    fn cards_stay_at_their_edge() {
+        // The bottom of the cards is always in the same place at the bottom, and the middle in the middle.
+        for height in [88.0, 200.0, 640.0] {
+            assert_eq!(lowered(0, 700.0, height), 0.0);
+            assert_eq!(lowered(1, 700.0, height) + height / 2.0, 350.0);
+            assert_eq!(lowered(2, 700.0, height) + height, 700.0);
+        }
+        // With too many, they start at the top and scroll.
+        assert_eq!((lowered(1, 700.0, 900.0), lowered(2, 700.0, 900.0)), (0.0, 0.0));
     }
 }

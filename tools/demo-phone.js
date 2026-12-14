@@ -11,7 +11,7 @@ const net = require('net');
 const readline = require('readline');
 const zlib = require('zlib');
 
-const PROTOCOL = 'phone-notify-v2';
+const PROTOCOL = 'xnotix-v3';
 const CODE = process.argv[2];
 const PORT = Number(process.argv[3] ?? 45999);
 if (!/^[A-Z2-9]{16}$/.test(CODE ?? '')) {

@@ -1,18 +1,18 @@
 [package]
-name = "phone-notify"
-version = "0.8.0"
+name = "xnotix"
+version = "1.0.0"
 edition = "2024"
 description = "Shows your Android phone's notifications on the Windows desktop"
 license = "MIT"
 publish = false
 
 [[bin]]
-name = "PhoneNotify"
+name = "XNOTIX"
 path = "src/main.rs"
 
 # Made by build.ps1, which first builds the widget that goes inside.
 [[bin]]
-name = "PhoneNotifySetup"
+name = "XNOTIX-Setup"
 path = "src/setup_main.rs"
 required-features = ["setup"]
 

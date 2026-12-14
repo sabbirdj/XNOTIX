@@ -14,6 +14,7 @@ mod firewall;
 mod gfx;
 mod glass;
 mod install;
+mod old_name;
 mod phone;
 mod policy;
 mod settings;
@@ -24,7 +25,7 @@ mod stage;
 mod store;
 mod win;
 
-static PAYLOAD: install::Payload = install::Payload { exe: include_bytes!("../payload/PhoneNotify.exe"), apk: include_bytes!("../payload/Phone Notify.apk") };
+static PAYLOAD: install::Payload = install::Payload { exe: include_bytes!("../payload/XNOTIX.exe"), apk: include_bytes!("../payload/XNOTIX.apk") };
 
 fn main() {
     setup::takes_over(Some(&PAYLOAD));

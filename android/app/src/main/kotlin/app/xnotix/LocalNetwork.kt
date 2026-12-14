@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.content.Context
 import android.net.ConnectivityManager

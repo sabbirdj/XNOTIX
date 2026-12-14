@@ -65,7 +65,9 @@ fn version(text: &str, description: &str, program: &str) -> Vec<u8> {
     let fixed: Vec<u8> = [0xFEEF04BD, 0x10000, high, low, high, low, 0x3F, 0, 0x40004, 1, 0, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect();
     let strings = [
         ("FileDescription", description),
-        ("ProductName", "Phone Notify"),
+        ("ProductName", "XNOTIX"),
+        ("CompanyName", "The XNOTIX contributors"),
+        ("LegalCopyright", "Copyright (c) 2026 The XNOTIX contributors. MIT License."),
         ("FileVersion", text),
         ("ProductVersion", text),
         ("InternalName", program),
@@ -81,8 +83,8 @@ fn version(text: &str, description: &str, program: &str) -> Vec<u8> {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/app.ico");
-    write("PhoneNotify", "Phone Notify");
-    write("PhoneNotifySetup", "Phone Notify Setup");
+    write("XNOTIX", "XNOTIX");
+    write("XNOTIX-Setup", "XNOTIX Setup");
 }
 
 fn write(program: &str, description: &str) {

@@ -1,6 +1,6 @@
 @file:Suppress("DEPRECATION", "OVERRIDE_DEPRECATION") // The newer camera API needs several times the code to do the same.
 
-package app.phonenotify
+package app.xnotix
 
 import android.app.Activity
 import android.content.Context

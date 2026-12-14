@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.phonenotify"
-    android:versionCode="6"
-    android:versionName="0.6">
+    package="app.xnotix"
+    android:versionCode="10"
+    android:versionName="1.0.0">
 
     <uses-sdk
         android:minSdkVersion="29"
@@ -31,7 +31,7 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="Phone Notify"
+        android:label="XNOTIX"
         android:theme="@style/AppTheme">
 
         <activity
@@ -51,7 +51,7 @@
         <service
             android:name=".PhoneNotificationService"
             android:exported="false"
-            android:label="Phone Notify"
+            android:label="XNOTIX"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

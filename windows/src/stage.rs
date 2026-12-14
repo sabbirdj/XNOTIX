@@ -67,6 +67,11 @@ impl Stage {
         (x as f32 / self.scale, y as f32 / self.scale)
     }
 
+    pub fn to_screen(&self, rect: Rect) -> RECT {
+        let pixels = |units: f32| (units * self.scale).round() as i32;
+        RECT { left: self.x + pixels(rect.x), top: self.y + pixels(rect.y), right: self.x + pixels(rect.right()), bottom: self.y + pixels(rect.bottom()) }
+    }
+
     /// Draws into the window's picture, which is made if it isn't there. Returns false if that isn't possible.
     pub fn draw(&mut self, look: &Look, draw: impl FnOnce(&Canvas, &mut Panes)) -> bool {
         if !self.surface.as_ref().is_some_and(|s| (s.w, s.h) == (self.w.max(1), self.h.max(1))) {

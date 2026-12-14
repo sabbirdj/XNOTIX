@@ -1,4 +1,4 @@
-﻿# Builds dist\Phone-Notify-Setup.exe: one file with the widget and the phone app inside.
+﻿# Builds dist\XNOTIX-Setup.exe: one file with the widget and the phone app inside.
 # Build the phone app first, with android\build.ps1.
 #
 #   powershell -ExecutionPolicy Bypass -File windows\build.ps1
@@ -11,12 +11,13 @@ param([string]$Apk, [string]$Out, [switch]$Snapshots)
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot
-if (-not $Apk) { $Apk = Join-Path $project 'dist\Phone-Notify.apk' }
-if (-not $Out) { $Out = Join-Path $project 'dist\Phone-Notify-Setup.exe' }
+if (-not $Apk) { $Apk = Join-Path $project 'dist\XNOTIX.apk' }
+if (-not $Out) { $Out = Join-Path $project 'dist\XNOTIX-Setup.exe' }
 if (-not (Test-Path -LiteralPath $Apk)) { throw 'The phone app is missing. Run android\build.ps1 first.' }
 
+$triple = 'x86_64-pc-windows-gnullvm'
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'target' }
-$release = Join-Path $target 'x86_64-pc-windows-gnullvm\release'
+$release = Join-Path $target "$triple\release"
 $payload = Join-Path $PSScriptRoot 'payload'
 
 function Invoke-Cargo {
@@ -24,18 +25,28 @@ function Invoke-Cargo {
     if ($LASTEXITCODE -ne 0) { throw 'cargo stopped with an error.' }
 }
 
+# Rust gets its version and the target by itself, but not the libraries that take the place of MinGW.
+function Add-Libraries {
+    $sysroot = rustc --print sysroot
+    if ($LASTEXITCODE -ne 0) { throw 'Rust is missing. Get it from https://rustup.rs' }
+    if (Test-Path -LiteralPath (Join-Path $sysroot "lib\rustlib\$triple\lib\self-contained\libunwind.a")) { return }
+    rustup component add rust-mingw --target $triple
+    if ($LASTEXITCODE -ne 0) { throw 'Rust has no libraries for this build. Run "rustup set default-host x86_64-pc-windows-gnu" and try again.' }
+}
+
 Push-Location $PSScriptRoot
 try {
+    Add-Libraries
     # The widget goes inside the setup program, so it has to be finished first.
     $features = @(if ($Snapshots) { '--features', 'snapshots' })
-    Invoke-Cargo build --release --locked --bin PhoneNotify @features
+    Invoke-Cargo build --release --locked --bin XNOTIX @features
     New-Item -ItemType Directory -Force $payload, (Split-Path $Out) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $release 'PhoneNotify.exe') $payload -Force
-    Copy-Item -LiteralPath $Apk (Join-Path $payload 'Phone Notify.apk') -Force
+    Copy-Item -LiteralPath (Join-Path $release 'XNOTIX.exe') $payload -Force
+    Copy-Item -LiteralPath $Apk (Join-Path $payload 'XNOTIX.apk') -Force
 
     $features = if ($Snapshots) { 'setup,snapshots' } else { 'setup' }
-    Invoke-Cargo build --release --locked --bin PhoneNotifySetup --features $features
-    Copy-Item -LiteralPath (Join-Path $release 'PhoneNotifySetup.exe') $Out -Force
+    Invoke-Cargo build --release --locked --bin XNOTIX-Setup --features $features
+    Copy-Item -LiteralPath (Join-Path $release 'XNOTIX-Setup.exe') $Out -Force
 }
 finally {
     Pop-Location

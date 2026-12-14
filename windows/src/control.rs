@@ -18,7 +18,8 @@ use windows::core::{PCWSTR, w};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Overview,
-    Position,
+    PopupPlace,
+    StackPlace,
     Look,
     Animation,
     Popups,
@@ -31,9 +32,10 @@ pub enum Page {
 }
 
 /// Name, icon and the color behind it.
-pub const PAGES: [(Page, &str, char, Color); 11] = [
+pub const PAGES: [(Page, &str, char, Color); 12] = [
     (Page::Overview, "Overview", '\u{E80F}', 0xFF0A78E6),
-    (Page::Position, "Position", '\u{E7F4}', 0xFF5856D6),
+    (Page::PopupPlace, "Pop-up position", '\u{E7F4}', 0xFF5856D6),
+    (Page::StackPlace, "Stack position", '\u{E81E}', 0xFF8F6A3E),
     (Page::Look, "Glass and look", '\u{E790}', 0xFFB04BD0),
     (Page::Animation, "Animation", '\u{E768}', 0xFFD9377E),
     (Page::Popups, "Pop-ups", '\u{E8BD}', 0xFFD93A32),
@@ -69,6 +71,8 @@ pub enum Act {
     TryKnownSound,
     OpenApp(String),
     CloseApp,
+    /// The stack goes back to where it was dragged.
+    PutStackBack,
     AddRule,
     RemoveRule(usize),
     CopyHistory(usize),
@@ -86,7 +90,8 @@ pub enum Kind {
     Choice { options: Vec<String>, selected: usize },
     /// Many choices in a menu.
     Menu { options: Vec<String>, selected: usize },
-    Places(usize),
+    /// None is selected when it's somewhere else.
+    Places(Option<usize>),
     Colors(Color),
     Days(u32),
     /// What it says, and how many letters fit.
@@ -194,11 +199,14 @@ pub struct Facts<'a> {
     pub starts_with_windows: bool,
     pub can_start_with_windows: bool,
     pub screens: usize,
+    /// Pop-ups and the stack are in the same place.
+    pub overlap: bool,
     pub icons: HashMap<String, Rc<Picture>>,
     pub history: &'a [HistoryEntry],
     pub memory: String,
 }
 
+const OVERLAP: &str = "Both are in the same place now, so pop-ups cover the stack. Move one of them.";
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const COLORS: [(Color, &str); 10] = [
     (0x0A84FF, "Blue"), (0x5E5CE6, "Indigo"), (0xBF5AF2, "Purple"), (0xFF375F, "Pink"), (0xFF453A, "Red"),
@@ -237,11 +245,12 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
             rows.push(note(&facts.memory));
             rows
         }
-        Page::Position => {
+        Page::PopupPlace => {
             let screens: Vec<String> = Screen::LABELS.iter().take(1 + facts.screens.max(1)).map(|l| l.to_string()).collect();
             let mut rows = vec![
+                note(if facts.overlap { OVERLAP } else { "This only moves the pop-ups. The stack has its own page." }),
                 heading("Where pop-ups appear"),
-                Row::new("Place on the screen", Kind::Places(s.place.index())).changes(|s, v| s.place = Place::from_index(v.number() as usize)).previews(),
+                Row::new("Place on the screen", Kind::Places(Some(s.place.index()))).changes(|s, v| s.place = Place::from_index(v.number() as usize)).previews(),
                 menu("Screen", screens, s.screen.index(), |s, i| s.screen = Screen::from_index(i)).previews(),
             ];
             if crate::popups::has_side(s.place) {
@@ -251,14 +260,39 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
                 let label = if s.place.index() / 3 == 0 { "Distance from the top" } else { "Distance from the bottom" };
                 rows.push(slider(label, s.edge_y, (0.0, 400.0, 4.0), pixels(s.edge_y), |s, v| s.edge_y = v).previews());
             }
+            rows.push(heading("Size"));
+            rows.push(slider("Width of the pop-ups", s.popup_width, (300.0, 520.0, 4.0), pixels(s.popup_width), |s, v| s.popup_width = v).previews());
+            rows
+        }
+        Page::StackPlace => {
+            let place = s.panel_place.fixed();
+            let how = match (place, s.lock_position) {
+                (None, _) => "It's where you dragged it. Choose a place to move it there.",
+                (_, true) => "To drag it somewhere else, unlock it first.",
+                _ => "To put it anywhere else, drag a card up or down.",
+            };
+            let mut rows = vec![
+                note(if facts.overlap { OVERLAP } else { "This only moves the stack. The pop-ups have their own page." }),
+                heading("Where the stack is"),
+                Row::new("Place on the screen", Kind::Places(place.map(Place::index))).note(how).changes(|s, v| s.panel_place = PanelPlace::at(v.number() as usize)),
+            ];
+            if let Some(place) = place {
+                if crate::popups::has_side(place) {
+                    rows.push(slider("Distance from the side", s.panel_edge_x, (0.0, 400.0, 4.0), pixels(s.panel_edge_x), |s, v| s.panel_edge_x = v));
+                }
+                if place.index() / 3 != 1 {
+                    let label = if place.index() / 3 == 0 { "Distance from the top" } else { "Distance from the bottom" };
+                    rows.push(slider(label, s.panel_edge_y, (0.0, 400.0, 4.0), pixels(s.panel_edge_y), |s, v| s.panel_edge_y = v));
+                }
+                if s.left.is_some() {
+                    rows.push(buttons(&[("Back to where I dragged it", Act::PutStackBack)]));
+                }
+            }
             rows.extend([
-                heading("The widget"),
-                choice("Place", PanelPlace::LABELS, s.panel_place.index(), |s, i| s.panel_place = PanelPlace::from_index(i))
-                    .note(if s.lock_position { "To drag it somewhere else, unlock it first." } else { "To put it anywhere, drag a card up or down." }),
-                switch("Lock position", s.lock_position, |s, on| s.lock_position = on).note("Dragging a card doesn't move the widget."),
-                switch("Keep on top of other windows", s.keep_on_top, |s, on| s.keep_on_top = on),
+                switch("Lock position", s.lock_position, |s, on| s.lock_position = on).note("Dragging a card doesn't move the stack."),
+                switch("Keep on top of other windows", s.keep_on_top, |s, on| s.keep_on_top = on).note("New notifications show there then, without a pop-up."),
                 heading("Size"),
-                slider("Width of the cards", s.width, (300.0, 520.0, 4.0), pixels(s.width), |s, v| s.width = v),
+                slider("Width of the stack", s.width, (300.0, 520.0, 4.0), pixels(s.width), |s, v| s.width = v),
             ]);
             rows
         }
@@ -491,7 +525,7 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
                 start,
                 menu("Key to show or hide the widget", labels(Hotkey::LABELS), s.hotkey.index(), |s, i| s.hotkey = Hotkey::from_index(i)),
                 heading("Start over"),
-                buttons(&[("Reset all settings", Act::Reset), ("Quit Phone Notify", Act::Quit)]),
+                buttons(&[("Reset all settings", Act::Reset), ("Quit XNOTIX", Act::Quit)]),
                 note("Resetting keeps your phone paired, and its name."),
             ]
         }
@@ -527,7 +561,7 @@ const NAV_TOP: f32 = 18.0;
 
 impl Control {
     pub fn new(window: HWND, page: Page) -> Self {
-        let mut stage = Stage::new(window, "Phone Notify control center");
+        let mut stage = Stage::new(window, "XNOTIX control center");
         stage.is_visible = true;
         Self {
             stage,
@@ -749,7 +783,7 @@ impl Control {
                 }
                 Kind::Places(selected) => {
                     for i in 0..9 {
-                        add(i, row.parts[i], Place::LABELS[i].into(), State::Choice(i == *selected));
+                        add(i, row.parts[i], Place::LABELS[i].into(), State::Choice(Some(i) == *selected));
                     }
                 }
                 Kind::Colors(selected) => {
@@ -1075,7 +1109,7 @@ fn draw_row(
                 let x = [place.x + 10.0, place.x + (place.w - w) / 2.0, place.right() - w - 10.0][i % 3];
                 let y = [place.y + 10.0, place.y + (place.h - h) / 2.0, place.bottom() - h - 14.0][i / 3];
                 let card = Rect::new(x, y, w, h);
-                if i == *selected {
+                if Some(i) == *selected {
                     canvas.fill(card, 6.0, colors.accent);
                     canvas.circle(x + 10.0, y + h / 2.0, 5.0, on_accent);
                     canvas.fill(Rect::new(x + 20.0, y + 5.5, 30.0, 3.0), 1.5, on_accent);

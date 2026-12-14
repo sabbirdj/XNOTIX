@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder

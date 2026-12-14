@@ -21,6 +21,7 @@ macro_rules! choices {
 
         impl $name {
             pub const ALL: &[$name] = &[$name::$first $(, $name::$choice)*];
+            #[allow(dead_code)] // The places have a picture instead of a menu.
             pub const LABELS: &[&str] = &[$first_label $(, $label)*];
             pub fn index(self) -> usize { self as usize }
             pub fn from_index(index: usize) -> Self { Self::ALL.get(index).copied().unwrap_or_default() }
@@ -36,7 +37,12 @@ choices! {
     }
     Screen { Main = "Main screen", Pointer = "Where the pointer is", Second = "Second screen", Third = "Third screen" }
     From { Auto = "Nearest edge", Left = "Left", Right = "Right", Top = "Top", Bottom = "Bottom" }
-    PanelPlace { Free = "Where I drag it", TopLeft = "Left side", TopRight = "Right side" }
+    PanelPlace {
+        Free = "Where I drag it",
+        TopLeft = "Top left", Top = "Top center", TopRight = "Top right",
+        Left = "Middle left", Middle = "Center", Right = "Middle right",
+        BottomLeft = "Bottom left", Bottom = "Bottom center", BottomRight = "Bottom right",
+    }
     Animation { Slide = "Slide", Pop = "Pop", Drop = "Drop", Fade = "Fade", Off = "Off" }
     Theme { Auto = "Same as Windows", Light = "Light", Dark = "Dark" }
     Glass { Frosted = "Frosted", Clear = "Clear", Tinted = "Tinted", Solid = "Solid" }
@@ -49,6 +55,17 @@ choices! {
         Always = "Pop up, even in quiet time", Sound = "Play the sound",
     }
     Hotkey { Off = "Off", CtrlAltN = "Ctrl + Alt + N", CtrlShiftN = "Ctrl + Shift + N", AltN = "Alt + N", CtrlAltSpace = "Ctrl + Alt + Space" }
+}
+
+impl PanelPlace {
+    /// None where the user dragged it.
+    pub fn fixed(self) -> Option<Place> {
+        (self != PanelPlace::Free).then(|| Place::from_index(self.index() - 1))
+    }
+
+    pub fn at(place: usize) -> Self {
+        Self::from_index(place + 1)
+    }
 }
 
 /// What to do differently for one app.
@@ -96,9 +113,12 @@ pub struct Settings {
     pub phone_names: BTreeMap<String, String>,
 
     // The widget
+    /// Where it was dragged to.
     pub left: Option<f64>,
     pub top: Option<f64>,
     pub panel_place: PanelPlace,
+    pub panel_edge_x: f64,
+    pub panel_edge_y: f64,
     /// Dragging doesn't move the widget.
     pub lock_position: bool,
     pub keep_on_top: bool,
@@ -118,6 +138,9 @@ pub struct Settings {
     pub screen: Screen,
     pub edge_x: f64,
     pub edge_y: f64,
+    /// Until 0.8 the pop-ups were as wide as the widget. Files from then don't have this.
+    #[serde(default)]
+    pub popup_width: f64,
     /// 0 means until they're dismissed.
     pub seconds: f64,
     pub most: u32,
@@ -189,7 +212,9 @@ impl Default for Settings {
             phone_names: BTreeMap::new(),
             left: None,
             top: None,
-            panel_place: PanelPlace::Free,
+            panel_place: PanelPlace::TopRight,
+            panel_edge_x: 12.0,
+            panel_edge_y: 12.0,
             lock_position: false,
             keep_on_top: false,
             width: 356.0,
@@ -203,6 +228,7 @@ impl Default for Settings {
             screen: Screen::Main,
             edge_x: 20.0,
             edge_y: 12.0,
+            popup_width: 356.0,
             seconds: 6.0,
             most: 3,
             newest_first: true,
@@ -259,6 +285,12 @@ impl Settings {
         if std::mem::take(&mut settings.solid_cards) {
             settings.glass = Glass::Solid;
         }
+        if settings.popup_width == 0.0 {
+            settings.popup_width = settings.width;
+        }
+        if settings.left.is_none() && settings.panel_place == PanelPlace::Free {
+            settings.panel_place = PanelPlace::TopRight; // It was never dragged, so that's where it was.
+        }
         settings.limit();
         settings.path = path;
         settings
@@ -271,6 +303,9 @@ impl Settings {
             *value = if value.is_finite() { value.clamp(least, most) } else { usual };
         };
         fix(&mut self.width, 300.0, 520.0, d.width);
+        fix(&mut self.popup_width, 300.0, 520.0, d.popup_width);
+        fix(&mut self.panel_edge_x, 0.0, 400.0, d.panel_edge_x);
+        fix(&mut self.panel_edge_y, 0.0, 400.0, d.panel_edge_y);
         fix(&mut self.edge_x, 0.0, 400.0, d.edge_x);
         fix(&mut self.edge_y, 0.0, 400.0, d.edge_y);
         fix(&mut self.seconds, 0.0, 60.0, d.seconds);
@@ -303,6 +338,12 @@ impl Settings {
         }
     }
 
+    /// Writes them to another folder, and stays there.
+    pub fn save_in(&mut self, folder: &Path) {
+        self.path = folder.join("settings.json");
+        self.save();
+    }
+
     /// Everything back to how it was at first, except the pairing, the phone's name and where the widget is.
     pub fn reset(&mut self) {
         *self = Self {
@@ -313,6 +354,9 @@ impl Settings {
             phone_names: std::mem::take(&mut self.phone_names),
             left: self.left,
             top: self.top,
+            panel_place: self.panel_place,
+            panel_edge_x: self.panel_edge_x,
+            panel_edge_y: self.panel_edge_y,
             path: std::mem::take(&mut self.path),
             ..Self::default()
         };
@@ -366,7 +410,7 @@ impl Settings {
 }
 
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-pub const RUN_NAME: &str = "Phone Notify";
+pub const RUN_NAME: &str = "XNOTIX";
 
 pub fn starts_with_windows() -> bool {
     win::registry_text(RUN_KEY, RUN_NAME).is_some()
@@ -427,6 +471,49 @@ mod tests {
         let mut settings = with_phone("Google Pixel 9");
         settings.rename_phone(&"é📱".repeat(40));
         assert_eq!(settings.phone_name().chars().count(), PHONE_NAME_LENGTH);
+    }
+
+    fn loaded(text: &str) -> Settings {
+        static NUMBER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("xnotix-settings-{}-{number}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("settings.json"), text).unwrap();
+        let settings = Settings::load(&folder);
+        std::fs::remove_dir_all(&folder).unwrap();
+        settings
+    }
+
+    #[test]
+    fn older_settings_look_the_same() {
+        // One width was for both.
+        let s = loaded(r#"{"Width":420.0,"PanelPlace":"TopLeft","Place":"BottomRight","EdgeX":40.0}"#);
+        assert_eq!((s.width, s.popup_width), (420.0, 420.0));
+        assert_eq!((s.panel_place, s.panel_edge_x, s.panel_edge_y), (PanelPlace::TopLeft, 12.0, 12.0));
+        assert_eq!((s.place, s.edge_x, s.edge_y), (Place::BottomRight, 40.0, 12.0));
+        // Dragged somewhere, and never dragged.
+        assert_eq!(loaded(r#"{"PanelPlace":"Free","Left":700.0,"Top":300.0}"#).panel_place, PanelPlace::Free);
+        assert_eq!(loaded(r#"{"PanelPlace":"Free","Left":null,"Top":null}"#).panel_place, PanelPlace::TopRight);
+        // The first start, and later ones.
+        assert_eq!((loaded("").popup_width, loaded("").panel_place), (356.0, PanelPlace::TopRight));
+        let s = loaded(r#"{"Width":420.0,"PopupWidth":300.0}"#);
+        assert_eq!((s.width, s.popup_width), (420.0, 300.0));
+    }
+
+    #[test]
+    fn resetting_leaves_the_stack_where_it_is() {
+        let mut s = Settings { panel_place: PanelPlace::BottomLeft, panel_edge_y: 80.0, left: Some(5.0), place: Place::Top, ..Default::default() };
+        s.reset();
+        assert_eq!((s.panel_place, s.panel_edge_y, s.left, s.place), (PanelPlace::BottomLeft, 80.0, Some(5.0), Place::TopLeft));
+    }
+
+    #[test]
+    fn both_have_the_same_nine_places() {
+        assert_eq!(PanelPlace::Free.fixed(), None);
+        for (i, place) in Place::ALL.iter().enumerate() {
+            assert_eq!(PanelPlace::at(i).fixed(), Some(*place));
+            assert_eq!(PanelPlace::LABELS[i + 1], Place::LABELS[i]);
+        }
     }
 
     #[test]

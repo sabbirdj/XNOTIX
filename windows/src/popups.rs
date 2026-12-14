@@ -32,6 +32,7 @@ impl Popups {
     }
 
     /// Puts the window where the settings say. It's as tall as the screen, but only the cards are visible.
+    /// Nothing here depends on where the widget is.
     pub fn place(&mut self, settings: &Settings, test_place: Option<(i32, i32)>) {
         const ROOM: f32 = 30.0; // For the shadow and a little swiping.
         let screens = win::screens();
@@ -45,7 +46,7 @@ impl Popups {
         };
         let (area, scale) = (screen.area, win::scale_of(&screen));
         let (column, row) = (settings.place.index() % 3, settings.place.index() / 3);
-        let width = settings.width as f32;
+        let width = settings.popup_width as f32;
         let edge = (settings.edge_x as f32).min(((area.right - area.left) as f32 / scale - width).max(0.0));
         let side = if column == 1 { ROOM } else { edge };
 
@@ -96,6 +97,13 @@ impl Popups {
             _ => (0.0, -1.0),
         };
         self.list.entrance = Some(Entrance { animation: settings.animation, x, y: y * (1.0 + self.down / 200.0), fades: !is_at_edge });
+    }
+
+    /// About where the first one is on the screen.
+    pub fn first_area(&self) -> RECT {
+        const HEIGHT: f32 = 90.0;
+        let top = self.list.bottom.map_or(self.down as f32 + 6.0, |bottom| bottom as f32 - 6.0 - HEIGHT);
+        self.stage.to_screen(crate::gfx::Rect::new(self.list.left as f32, top, self.list.width as f32, HEIGHT))
     }
 
     pub fn show(&mut self, popup: Popup, settings: &Settings, test_place: Option<(i32, i32)>) {

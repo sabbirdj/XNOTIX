@@ -27,6 +27,7 @@ mod glass;
 mod install;
 mod list;
 mod panel;
+mod old_name;
 mod phone;
 mod policy;
 mod popups;
@@ -132,7 +133,7 @@ fn main() {
 
         // Starting it again shows the widget that's already running.
         let name = win::title(options.port);
-        let mutex = win::wide(&format!(r"Local\PhoneNotify-native-{}", options.port));
+        let mutex = win::wide(&format!(r"Local\XNOTIX-native-{}", options.port));
         let _running = CreateMutexW(None, false, PCWSTR(mutex.as_ptr()));
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if let Ok(other) = FindWindowW(CLASS, PCWSTR(name.as_ptr())) {

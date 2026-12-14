@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.content.Context
 import android.net.Network
@@ -112,7 +112,7 @@ class PcConnection private constructor(
     }
 
     companion object {
-        const val PROTOCOL = "phone-notify-v2"
+        const val PROTOCOL = "xnotix-v3"
         const val PORT = 45871
         private const val CONNECT_TIMEOUT_MS = 5000
         private const val MAX_LINE = 64 * 1024

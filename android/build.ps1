@@ -1,18 +1,23 @@
-# Builds the phone app as dist\Phone-Notify.apk, with the Android SDK tools and the Java and Kotlin that
+# Builds the phone app as dist\XNOTIX.apk, with the Android SDK tools and the Java and Kotlin that
 # come with Android Studio. Needs no Gradle and downloads nothing.
 #
 #   powershell -ExecutionPolicy Bypass -File android\build.ps1
 #
 #   -Studio [folder]    where Android Studio is, if it isn't in the usual place
 #   -Sdk [folder]       where the Android SDK is, if it isn't in the usual place or in ANDROID_HOME
-#   -Keystore [file]    the key that signs the app, also read from PHONE_NOTIFY_KEYSTORE. Its password comes
-#                       from PHONE_NOTIFY_KEY_PASSWORD. Without one, a test key is made.
+#   -Java [folder]      use this Java instead of the one in Android Studio
+#   -Kotlin [folder]    use this Kotlin compiler instead of the one in Android Studio. With both, Android
+#                       Studio isn't needed.
+#   -Keystore [file]    the key that signs the app, also read from XNOTIX_KEYSTORE. Its password comes
+#                       from XNOTIX_KEY_PASSWORD. Without one, a test key is made.
 #   -Alias [name]       the name of the key in that file
 
 param(
     [string]$Studio,
     [string]$Sdk,
-    [string]$Keystore = $env:PHONE_NOTIFY_KEYSTORE,
+    [string]$Java,
+    [string]$Kotlin,
+    [string]$Keystore = $env:XNOTIX_KEYSTORE,
     [string]$Alias = 'androiddebugkey'
 )
 
@@ -25,7 +30,11 @@ function Find-Folder([string]$What, [string[]]$Places, [string]$Inside, [string]
     throw "$What wasn't found. Say where it is with $Option."
 }
 
-$Studio = Find-Folder 'Android Studio' @($Studio, "$env:ProgramFiles\Android\Android Studio", "$env:LOCALAPPDATA\Programs\Android Studio") 'plugins\Kotlin\kotlinc' '-Studio'
+if (-not ($Java -and $Kotlin)) {
+    $Studio = Find-Folder 'Android Studio' @($Studio, "$env:ProgramFiles\Android\Android Studio", "$env:LOCALAPPDATA\Programs\Android Studio") 'plugins\Kotlin\kotlinc' '-Studio'
+    if (-not $Java) { $Java = Join-Path $Studio 'jbr' }
+    if (-not $Kotlin) { $Kotlin = Join-Path $Studio 'plugins\Kotlin\kotlinc' }
+}
 $Sdk = Find-Folder 'The Android SDK with platform android-36' @($Sdk, $env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA\Android\Sdk") 'platforms\android-36\android.jar' '-Sdk'
 $newest = Get-ChildItem -LiteralPath (Join-Path $Sdk 'build-tools') -Directory | Where-Object { $_.Name -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_.Name } | Select-Object -Last 1
 if (-not $newest) { throw 'The Android SDK has no build tools. Install them in Android Studio, under SDK Manager > SDK Tools.' }
@@ -35,17 +44,16 @@ $main = Join-Path $PSScriptRoot 'app\src\main'
 $build = Join-Path $PSScriptRoot 'build'
 $tools = $newest.FullName
 $androidJar = Join-Path $Sdk 'platforms\android-36\android.jar'
-$kotlin = Join-Path $Studio 'plugins\Kotlin\kotlinc'
 # Reads QR codes. Open source, Apache License 2.0: https://github.com/zxing/zxing
 $zxing = Join-Path $PSScriptRoot 'libs\zxing-core-3.5.0.jar'
-$apk = Join-Path $project 'dist\Phone-Notify.apk'
+$apk = Join-Path $project 'dist\XNOTIX.apk'
 
 $testKey = -not $Keystore
 if ($testKey) { $Keystore = Join-Path $PSScriptRoot 'debug.keystore' }
 elseif (-not (Test-Path -LiteralPath $Keystore)) { throw "There is no key at $Keystore." }
-if ($testKey -or -not $env:PHONE_NOTIFY_KEY_PASSWORD) { $env:PHONE_NOTIFY_KEY_PASSWORD = 'android' }
+if ($testKey -or -not $env:XNOTIX_KEY_PASSWORD) { $env:XNOTIX_KEY_PASSWORD = 'android' }
 
-$env:JAVA_HOME = Join-Path $Studio 'jbr'
+$env:JAVA_HOME = $Java
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 
 function Invoke-Step([string]$Name, [scriptblock]$Command) {
@@ -64,7 +72,7 @@ Invoke-Step 'Linking resources' {
     & "$tools\aapt2.exe" link -I $androidJar --manifest "$main\AndroidManifest.xml" --java "$build\gen" -o "$build\unaligned.apk" "$build\res.zip"
 }
 Invoke-Step 'Compiling resource names' {
-    & "$env:JAVA_HOME\bin\javac.exe" --release 17 -d "$build\names" "$build\gen\app\phonenotify\R.java"
+    & "$env:JAVA_HOME\bin\javac.exe" --release 17 -d "$build\names" "$build\gen\app\xnotix\R.java"
 }
 Invoke-Step 'Compiling Kotlin' {
     # Runs the compiler directly because the bundled kotlinc.bat can't find its own files.
@@ -101,7 +109,7 @@ if ($testKey -and -not (Test-Path -LiteralPath $Keystore)) {
     }
 }
 Invoke-Step 'Signing' {
-    & "$tools\apksigner.bat" sign --ks $Keystore --ks-pass env:PHONE_NOTIFY_KEY_PASSWORD --ks-key-alias $Alias $apk
+    & "$tools\apksigner.bat" sign --ks $Keystore --ks-pass env:XNOTIX_KEY_PASSWORD --ks-key-alias $Alias $apk
 }
 # Only for updating over a cable, and nobody needs it.
 Remove-Item -LiteralPath "$apk.idsig" -ErrorAction SilentlyContinue

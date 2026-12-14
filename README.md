@@ -2,23 +2,23 @@
 
 <img src="docs/images/icon.png" width="104" alt="">
 
-# Phone Notify
+# XNOTIX
 
-**Apple-style notifications for Windows: everything from your Android phone, as glass cards with smooth motion.**
+**Your Android phone's notifications on Windows, as glass cards with smooth motion. Straight over your own Wi-Fi.**
 
 ![Windows 11](https://img.shields.io/badge/Windows-11-0a78e6)
 ![Android 10+](https://img.shields.io/badge/Android-10%2B-23813c)
 ![Rust](https://img.shields.io/badge/widget-Rust-b7410e)
 ![Kotlin](https://img.shields.io/badge/app-Kotlin-7f52ff)
-![MIT license](https://img.shields.io/badge/license-MIT-5b50c8)
+![MIT license](https://img.shields.io/badge/license-MIT-ff7a3d)
 
-[Download](https://github.com/sabbirdj/Apple-Style-Notification-For-Windows/releases/latest) · [Install](#install) · [How to use it](#how-to-use-it) · [Privacy](#privacy-and-security) · [Build it yourself](#build-it-yourself)
+[Download](https://github.com/sabbirdj/XNOTIX/releases/latest) · [Install](#install) · [How to use it](#how-to-use-it) · [Privacy](#privacy-and-security) · [Code signing](#code-signing-policy) · [Build it yourself](#build-it-yourself)
 
 <img src="docs/images/hero.png" alt="The phone app says it's connected. Next to it, the widget: new notifications pop up, then wait in one stack, and a click opens it.">
 
 </div>
 
-Phone Notify has two parts: a small widget for Windows and an app for Android. They talk to each other **directly over your own Wi-Fi**, encrypted. There's no account, no server and no Bluetooth, and nothing goes over the internet.
+XNOTIX has two parts: a small widget for Windows and an app for Android. They talk to each other **directly over your own Wi-Fi**, encrypted. There's no account, no server and no Bluetooth, and nothing goes over the internet.
 
 ## See it move
 
@@ -34,6 +34,7 @@ Phone Notify has two parts: a small widget for Windows and an app for Android. T
 - Shows each chat message as its own card, with the group's name and the sender.
 - Adds a **Copy** button to messages with a one-time code. Newer phones need [one more step](#2-on-the-phone) for that.
 - Keeps music, downloads and calls apart, under **Ongoing**.
+- Stands in one of nine places, or wherever you drag it. The pop-ups have their own place, so moving one never moves the other.
 
 **As pop-ups**
 
@@ -57,9 +58,9 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 
 ### 1. On the PC
 
-1. Download [**Phone-Notify-Setup.exe**](https://github.com/sabbirdj/Apple-Style-Notification-For-Windows/releases/latest/download/Phone-Notify-Setup.exe) and open it. Everything else is on the [release page](https://github.com/sabbirdj/Apple-Style-Notification-For-Windows/releases/latest).
+1. Download [**XNOTIX-Setup.exe**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX-Setup.exe) and open it. Everything else is on the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest).
 2. Click **Install**. Windows asks once for permission, so that your phone can get through the firewall. Choose **Yes**.
-3. Click **Open Phone Notify**. The widget shows a QR code.
+3. Click **Open XNOTIX**. The widget shows a QR code.
 
 > [!NOTE]
 > Windows may say "Windows protected your PC", because the setup program doesn't have a Windows signature yet. Choose **More info**, then **Run anyway**. If **Smart App Control** is on, Windows may block the program completely. In both cases you can also [build it yourself](#build-it-yourself).
@@ -68,8 +69,8 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 
 ### 2. On the phone
 
-1. Copy the app to your phone and open it there. **Show file** in the setup program shows you where it is, or download [**Phone-Notify.apk**](https://github.com/sabbirdj/Apple-Style-Notification-For-Windows/releases/latest/download/Phone-Notify.apk) with your phone. Allow installing from that source if Android asks.
-2. Open Phone Notify, tap **Scan QR code** and point the phone at the widget.
+1. Copy the app to your phone and open it there. **Show file** in the setup program shows you where it is, or download [**XNOTIX.apk**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX.apk) with your phone. Allow installing from that source if Android asks.
+2. Open XNOTIX, tap **Scan QR code** and point the phone at the widget.
 3. Turn on the steps under **Setup**:
 
 | Step | Why |
@@ -90,7 +91,7 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 The release page shows the SHA-256 of each file. This shows the one of your file, and both must be the same:
 
 ```powershell
-Get-FileHash "$HOME\Downloads\Phone-Notify-Setup.exe"
+Get-FileHash "$HOME\Downloads\XNOTIX-Setup.exe"
 ```
 
 The phone app is signed with the project's own key. Android only installs an update that has the same signature.
@@ -98,7 +99,10 @@ The phone app is signed with the project's own key. Android only installs an upd
 ### Update and remove
 
 - **Update:** open the newer setup program. Your settings and the pairing stay.
-- **Remove:** in Windows, go to **Settings > Apps > Installed apps** and remove Phone Notify. It asks whether your settings should go too.
+- **Remove:** in Windows, go to **Settings > Apps > Installed apps** and remove XNOTIX. It asks whether your settings should go too.
+- **What's on your PC:** the setup program installs for your user only. It adds a folder with the widget and the phone app, a shortcut in the Start menu, and an entry under Installed apps. The start with Windows, a shortcut on the desktop and the firewall rule are up to you. Removing it takes all of that away again.
+
+**Coming from Phone Notify?** That was the name of this project before version 1.0. Open the new setup program: it replaces the old widget and keeps your settings. For your phone it's a new app, so install it, turn on its steps, scan the QR code once more, and then remove the old app.
 
 ## How to use it
 
@@ -121,12 +125,13 @@ Everything also works with the keyboard: Tab, Enter, Delete to clear, Esc to clo
 
 Open the stack and click the gear, or right-click the icon next to the clock. Every change works at once.
 
-<img src="docs/images/control-center.png" alt="The control center with the pages Glass and look, and Position.">
+<img src="docs/images/control-center.png" alt="The control center with the pages Glass and look, and Stack position.">
 
 | Page | What you can change |
 |---|---|
 | **Overview** | See the connection, give your phone a name, pair a phone, try a pop-up |
-| **Position** | Nine places for pop-ups, which screen, where the widget is, lock it there, keep it on top, its width |
+| **Pop-up position** | Nine places for the pop-ups, which screen, distances from the edges, their width |
+| **Stack position** | The same for the stack alone, plus lock it there and keep it on top |
 | **Glass and look** | Frosted, clear, tinted or solid glass, blur, color, light or dark, corners, text size, color emoji, shadow |
 | **Animation** | Slide, pop, drop, fade or none, where pop-ups come from, speed and bounce |
 | **Pop-ups** | How long they stay, how many at once, how much they show, what a click and a swipe do |
@@ -151,7 +156,22 @@ Notifications are private, so here is exactly what happens with them.
 - **One-time codes stay hidden until you decide otherwise.** Android 15 and newer hide messages with codes from apps like this one. **Show one-time codes** in the phone app changes that, and turns it off again too. Then everyone who can see your PC's screen can also see the codes.
 - **The accessibility service can't see anything.** It asks for no events and isn't allowed to read the screen, as [its settings](android/app/src/main/res/xml/stay_connected.xml) show. It's only there so that Android leaves the app running.
 
+The [privacy policy](PRIVACY.md) has the same in full, with everything that's saved and every permission.
+
 Good to know: anyone who has your pairing code and is in your network could pair too. If somebody else may have seen it, choose **Pair a phone** on the PC, then **Get a new code**, and scan it again. The encryption has no forward secrecy, so someone who recorded your network traffic and gets the code later could read it. No outside security experts have checked the program yet.
+
+## Code signing policy
+
+The Windows programs aren't signed yet. XNOTIX is applying to the [SignPath Foundation](https://signpath.org), which signs open source programs for free. From the first signed release on, this applies:
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **What gets signed:** only the widget and the setup program, built by [GitHub Actions](.github/workflows/build.yml) from the source code in this repository.
+- **Committers and reviewers:** [the owner of this repository](https://github.com/sabbirdj)
+- **Approvers:** [the owner of this repository](https://github.com/sabbirdj). Each release needs their approval before it's signed.
+- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. What it sends from your phone to your PC is in the [privacy policy](PRIVACY.md).
+
+Found a program that's signed in this project's name but doesn't belong to it, or does something it shouldn't? Please [report it](https://github.com/sabbirdj/XNOTIX/issues).
 
 ## Something doesn't work?
 
@@ -170,10 +190,10 @@ Good to know: anyone who has your pairing code and is in your network could pair
 ```mermaid
 flowchart LR
   subgraph phone [Android phone]
-    A[Any app] -->|notification| B[Phone Notify app]
+    A[Any app] -->|notification| B[XNOTIX app]
   end
   subgraph pc [Windows PC]
-    C[Phone Notify widget] --> D[Cards and pop-ups]
+    C[XNOTIX widget] --> D[Cards and pop-ups]
   end
   B <-->|"Your Wi-Fi, encrypted<br>port 45871"| C
 ```
@@ -190,13 +210,13 @@ You need a Windows PC and these tools. The phone app doesn't need Gradle, becaus
 
 | For | You need |
 |---|---|
-| The widget | [Rust](https://rustup.rs). The version and the target in [rust-toolchain.toml](windows/rust-toolchain.toml) are installed by themselves. Without Visual Studio, choose the host `x86_64-pc-windows-gnu` when you install it. |
+| The widget | [Rust](https://rustup.rs) with the host `x86_64-pc-windows-gnu`, which you can choose when you install it. If you already have Rust for Visual Studio, run `rustup set default-host x86_64-pc-windows-gnu` first. The script gets everything else by itself, and Visual Studio isn't needed. |
 | The phone app | [Android Studio](https://developer.android.com/studio), with **Android SDK Platform 36** and **Build-Tools 36** from its SDK Manager |
 
 **Get the source code** with [Git](https://git-scm.com), or with **Code > Download ZIP** on GitHub:
 
 ```powershell
-git clone https://github.com/sabbirdj/Apple-Style-Notification-For-Windows.git
+git clone https://github.com/sabbirdj/XNOTIX.git
 ```
 
 **Build both** in the project's folder, the phone app first, because it goes into the setup program:
@@ -209,15 +229,15 @@ powershell -ExecutionPolicy Bypass -File android\build.ps1
 powershell -ExecutionPolicy Bypass -File windows\build.ps1
 ```
 
-Both files are then in the folder `dist`. If Android Studio or its SDK isn't in the usual place, add `-Studio "D:\Android Studio" -Sdk "D:\Sdk"` to the first command.
+Both files are then in the folder `dist`. GitHub makes the same build [for every change](https://github.com/sabbirdj/XNOTIX/actions/workflows/build.yml), with the tests before it. If Android Studio or its SDK isn't in the usual place, add `-Studio "D:\Android Studio" -Sdk "D:\Sdk"` to the first command.
 
-**Signing.** Without a key, the script makes a test key. Android only installs an update that's signed with the same key as the app before it. If you already have the app from the release page, uninstall it before you install your own build. For an app that you give to others, use your own key, keep a copy of it, and never put it on GitHub. Set its password in `PHONE_NOTIFY_KEY_PASSWORD`, then:
+**Signing.** Without a key, the script makes a test key. Android only installs an update that's signed with the same key as the app before it. If you already have the app from the release page, uninstall it before you install your own build. For an app that you give to others, use your own key, keep a copy of it, and never put it on GitHub. Set its password in `XNOTIX_KEY_PASSWORD`, then:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File android\build.ps1 -Keystore C:\keys\my.keystore -Alias my-key
 ```
 
-**Run the tests** in the folder `windows`:
+**Run the tests** in the folder `windows`, after you've built it once:
 
 ```powershell
 cargo test
@@ -236,7 +256,7 @@ Set-Content code.txt ABCDEFGHJKLMNPQR -NoNewline
 ```
 
 ```powershell
-.\target\x86_64-pc-windows-gnullvm\release\PhoneNotify.exe --local --port 45999 --data test-data --import-code code.txt
+.\target\x86_64-pc-windows-gnullvm\release\XNOTIX.exe --local --port 45999 --data test-data --import-code code.txt
 ```
 
 ```powershell
@@ -249,11 +269,11 @@ This copy has its own port and settings, so it doesn't touch an installed widget
 
 ```
 android/               the phone app
-  build.ps1            makes dist/Phone-Notify.apk
+  build.ps1            makes dist/XNOTIX.apk
   app/src/main/        manifest, Kotlin and resources
   libs/                ZXing, which reads QR codes
 windows/               the widget and the setup program
-  build.ps1            makes dist/Phone-Notify-Setup.exe
+  build.ps1            makes dist/XNOTIX-Setup.exe
   src/                 one file for each job
     phone.rs           the connection to the phone
     store.rs           which notifications there are, and how they're grouped
@@ -263,6 +283,7 @@ windows/               the widget and the setup program
     control.rs         the control center
     glass.rs spring.rs the glass and the motion
     setup.rs install.rs firewall.rs   the setup program
+.github/workflows/     builds and tests every change on GitHub
 docs/
   full_build.md        how everything is made, in words
   images/              the pictures on this page
@@ -272,7 +293,7 @@ tools/demo-phone.js    a pretend phone for trying things out
 ## Not there yet
 
 - Answering messages from the PC
-- A Windows signature for the setup program
+- A Windows signature for the setup program, see the [code signing policy](#code-signing-policy)
 - Updates that arrive by themselves
 - More than one phone at a time
 - iPhones, because iOS doesn't let an app read the notifications of other apps
@@ -282,6 +303,6 @@ Ideas, problems and pull requests are welcome. Please don't post your pairing co
 
 ## License
 
-Phone Notify is open source under the [MIT license](LICENSE). It uses other open source software, listed with its licenses in the [third-party notices](THIRD-PARTY-NOTICES.md).
+XNOTIX is open source under the [MIT license](LICENSE). It uses other open source software, listed with its licenses in the [third-party notices](THIRD-PARTY-NOTICES.md).
 
 The look is inspired by Apple's notifications. This project isn't connected to or approved by Apple, Google or Microsoft. All people, messages and codes in the pictures are made up.

@@ -11,6 +11,7 @@
 //! the same pairing code can seal it.
 
 use crate::crypto::{self, Key};
+use crate::old_name;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use serde::Deserialize;
 use std::io::{self, ErrorKind, Read, Write};
@@ -25,7 +26,7 @@ use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::Networking::WinSock::*;
 
 pub const DEFAULT_PORT: u16 = 45871;
-const PROTOCOL: &str = "phone-notify-v2";
+const PROTOCOL: &str = "xnotix-v3";
 const MAX_CONNECTIONS: usize = 8;
 const GREETING_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 /// Big enough for an app icon, small enough that a stranger can't fill the memory.
@@ -200,7 +201,7 @@ impl Server {
 
     /// What the QR code says. Pairing.kt reads it.
     pub fn pairing_link(address: &str, code: &str) -> String {
-        format!("phonenotify://pair?pc={}&code={code}", address.replace(':', "%3A"))
+        format!("xnotix://pair?pc={}&code={code}", address.replace(':', "%3A"))
     }
 
     /// `report` is called on other threads.
@@ -271,9 +272,9 @@ impl Server {
         let mut lines = Lines { stream: stream.try_clone()?, buffer: vec![], deadline: Some(Instant::now() + GREETING_TIMEOUT) };
         let (mut reader, mut writer) = greet(&mut lines, stream, &code)?;
         let hello = match reader.receive(&mut lines) {
-            Err(Failure::WrongCode) => {
+            Err(problem @ (Failure::WrongCode | Failure::OldApp)) => {
                 (&mut &*stream).write_all(b"NO\n")?;
-                return Err(Failure::WrongCode);
+                return Err(problem);
             }
             other => other?,
         };
@@ -345,7 +346,11 @@ fn here(code: &str, label: &str, port: u16) -> String {
 }
 
 fn session_key(code: &str) -> Key {
-    Key::new(&crypto::sha256(format!("{PROTOCOL}:{code}").as_bytes()))
+    key_for(PROTOCOL, code)
+}
+
+fn key_for(protocol: &str, code: &str) -> Key {
+    Key::new(&crypto::sha256(format!("{protocol}:{code}").as_bytes()))
 }
 
 fn greet(lines: &mut Lines, stream: &TcpStream, code: &str) -> Result<(Reader, Writer), Failure> {
@@ -362,13 +367,15 @@ fn greet(lines: &mut Lines, stream: &TcpStream, code: &str) -> Result<(Reader, W
     let session = format!("{mine}:{theirs}");
     let key = Arc::new(session_key(code));
     Ok((
-        Reader { key: key.clone(), session: session.clone(), count: 0 },
+        Reader { key: key.clone(), old: Some(key_for(old_name::PROTOCOL, code)), session: session.clone(), count: 0 },
         Writer { key, session, count: 0, output },
     ))
 }
 
 struct Reader {
     key: Arc<Key>,
+    /// Recognizes the app from when it had another name, by its first line.
+    old: Option<Key>,
     session: String,
     count: u64,
 }
@@ -377,9 +384,13 @@ impl Reader {
     fn receive(&mut self, lines: &mut Lines) -> Result<Message, Failure> {
         let line = lines.next()?;
         let data = BASE64.decode(line).map_err(|_| Failure::WrongCode)?;
-        let label = format!("{PROTOCOL}:phone:{}:{}", self.session, self.count);
+        let label = |protocol| format!("{protocol}:phone:{}:{}", self.session, self.count);
+        let old = self.old.take();
+        let Some(plain) = self.key.open(&data, label(PROTOCOL).as_bytes()) else {
+            let is_old = old.is_some_and(|key| key.open(&data, label(old_name::PROTOCOL).as_bytes()).is_some());
+            return Err(if is_old { Failure::OldApp } else { Failure::WrongCode });
+        };
         self.count += 1;
-        let plain = self.key.open(&data, label.as_bytes()).ok_or(Failure::WrongCode)?;
         serde_json::from_slice(&plain).map_err(|_| Failure::Disconnected)
     }
 }
@@ -577,24 +588,34 @@ mod tests {
         server.use_code("ABCDEFGHJKLMNPQR");
         server.start(|_| ());
         let key = session_key("ABCDEFGHJKLMNPQR");
-        let phone = UdpSocket::bind("127.0.0.1:0").unwrap();
-        phone.set_read_timeout(Some(Duration::from_millis(400))).unwrap();
-        let opens = |label: &str| {
+        let phone = || {
+            let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+            socket.set_read_timeout(Some(Duration::from_millis(400))).unwrap();
+            socket
+        };
+        let opens = |phone: &UdpSocket, label: &str| {
             let mut packet = [0; 256];
             let (length, _) = phone.recv_from(&mut packet).ok()?;
             let sealed = std::str::from_utf8(&packet[..length]).ok()?.strip_prefix(&format!("{PROTOCOL} HERE {label} "))?.to_owned();
             key.open(&BASE64.decode(sealed).ok()?, format!("{PROTOCOL}:here:{label}").as_bytes())
         };
         let label = BASE64.encode([7; 16]);
-        let answer = (0..10).find_map(|_| {
-            phone.send_to(format!("{PROTOCOL} FIND {label}").as_bytes(), ("127.0.0.1", port)).unwrap();
-            opens(&label)
+        let searching = phone();
+        let answer = (0..40).find_map(|_| {
+            searching.send_to(format!("{PROTOCOL} FIND {label}").as_bytes(), ("127.0.0.1", port)).unwrap();
+            // Until the server listens, Windows says at once that nobody is there.
+            opens(&searching, &label).or_else(|| {
+                thread::sleep(Duration::from_millis(50));
+                None
+            })
         });
         assert_eq!(answer.as_deref(), Some(port.to_string().as_bytes()));
-        phone.send_to(b"hello?", ("127.0.0.1", port)).unwrap();
-        assert!(opens(&label).is_none(), "it answered nonsense");
-        server.knock(&phone.local_addr().unwrap().to_string());
-        assert_eq!(opens("knock").as_deref(), Some(port.to_string().as_bytes()));
+        // Another one, because late answers may still arrive at the first.
+        let other = phone();
+        other.send_to(b"hello?", ("127.0.0.1", port)).unwrap();
+        assert!(opens(&other, &label).is_none(), "it answered nonsense");
+        server.knock(&other.local_addr().unwrap().to_string());
+        assert_eq!(opens(&other, "knock").as_deref(), Some(port.to_string().as_bytes()));
     }
 
     #[test]
@@ -606,5 +627,15 @@ mod tests {
         wrong.send(r#"{"type":"hello","device":"Test"}"#);
         assert_eq!(wrong.receive(), None);
         assert!(matches!(events.recv_timeout(Duration::from_secs(2)), Ok(Event::Status(Status::WrongCode, _))));
+    }
+
+    #[test]
+    fn knows_the_app_with_the_old_name() {
+        let events = server(45871 + 104);
+        let mut old = Phone::call(45871 + 104, "ABCDEFGHJKLMNPQR");
+        let hello = key_for(old_name::PROTOCOL, "ABCDEFGHJKLMNPQR").seal(br#"{"type":"hello","device":"Test"}"#, format!("{}:phone:{}:0", old_name::PROTOCOL, old.session).as_bytes());
+        (&old.stream).write_all((BASE64.encode(hello) + "\n").as_bytes()).unwrap();
+        assert_eq!(old.receive(), None);
+        assert!(matches!(events.recv_timeout(Duration::from_secs(2)), Ok(Event::Status(Status::OldApp, _))));
     }
 }

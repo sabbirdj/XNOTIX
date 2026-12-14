@@ -2,6 +2,7 @@
 //! needs no administrator rights, except for the firewall.
 
 use crate::firewall::{self, Answer};
+use crate::old_name::{self, OldPlaces};
 use crate::settings::{RUN_KEY, RUN_NAME};
 use crate::win::{self, wide};
 use std::fs;
@@ -15,14 +16,14 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{GUID, Interface, PCWSTR, PWSTR};
+use windows::core::{Interface, PCWSTR, PWSTR};
 
-pub const EXE: &str = "PhoneNotify.exe";
-pub const APK: &str = "Phone Notify.apk";
-pub const NAME: &str = "Phone Notify";
+pub const EXE: &str = "XNOTIX.exe";
+pub const APK: &str = "XNOTIX.apk";
+pub const NAME: &str = "XNOTIX";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const LINK: &str = "Phone Notify.lnk";
-const STILL_RUNS: &str = "Phone Notify is still running. Right-click its icon next to the clock, choose Quit, and then try again.";
+const LINK: &str = "XNOTIX.lnk";
+const STILL_RUNS: &str = "XNOTIX is still running. Right-click its icon next to the clock, choose Quit, and then try again.";
 
 /// The files that are inside the setup program.
 pub struct Payload {
@@ -47,15 +48,8 @@ pub struct Places {
     entry_key: String,
     pub port: u16,
     pub test: Option<PathBuf>,
-}
-
-fn known_folder(id: &GUID) -> PathBuf {
-    unsafe {
-        let Ok(path) = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None) else { return PathBuf::new() };
-        let text = path.to_string().unwrap_or_default();
-        CoTaskMemFree(Some(path.0 as *const _));
-        PathBuf::from(text)
-    }
+    /// What's there from when it had another name.
+    pub old: OldPlaces,
 }
 
 impl Places {
@@ -65,26 +59,30 @@ impl Places {
                 folder: folder.join("programs").join(NAME),
                 start_menu: folder.join("start menu"),
                 desktop: folder.join("desktop"),
-                data: folder.join("data"),
-                run_key: r"Software\Phone Notify test\Run".into(),
-                entry_key: r"Software\Phone Notify test\Uninstall\PhoneNotify".into(),
+                data: folder.join("settings"),
+                run_key: r"Software\XNOTIX test\Run".into(),
+                entry_key: r"Software\XNOTIX test\Uninstall\XNOTIX".into(),
                 port: 45999,
                 test: Some(folder.to_owned()),
+                old: OldPlaces::new(test),
             },
             None => Self {
-                folder: known_folder(&FOLDERID_UserProgramFiles).join(NAME),
-                start_menu: known_folder(&FOLDERID_Programs),
-                desktop: known_folder(&FOLDERID_Desktop),
-                data: known_folder(&FOLDERID_RoamingAppData).join(NAME),
+                folder: win::known_folder(&FOLDERID_UserProgramFiles).join(NAME),
+                start_menu: win::known_folder(&FOLDERID_Programs),
+                desktop: win::known_folder(&FOLDERID_Desktop),
+                data: win::known_folder(&FOLDERID_RoamingAppData).join(NAME),
                 run_key: RUN_KEY.into(),
-                entry_key: r"Software\Microsoft\Windows\CurrentVersion\Uninstall\PhoneNotify".into(),
+                entry_key: r"Software\Microsoft\Windows\CurrentVersion\Uninstall\XNOTIX".into(),
                 port: crate::phone::DEFAULT_PORT,
                 test: None,
+                old: OldPlaces::new(None),
             },
         };
         // An update goes where the widget already is.
         if let Some(folder) = places.installed_folder() {
             places.folder = folder;
+        } else if let Some(next_to) = places.old.folder().and_then(|old| Some(old.parent()?.join(NAME))) {
+            places.folder = next_to;
         }
         places
     }
@@ -118,7 +116,7 @@ impl Places {
     /// The options that make a test copy of the widget use the test's places.
     fn options(&self) -> Vec<String> {
         let Some(test) = &self.test else { return vec![] };
-        ["--local", "--at", "-1400,0", "--port"].map(String::from).into_iter().chain([self.port.to_string(), "--data".into(), test.join("data").display().to_string()]).collect()
+        ["--local", "--at", "-1400,0", "--port"].map(String::from).into_iter().chain([self.port.to_string(), "--data".into(), test.join("settings").display().to_string()]).collect()
     }
 }
 
@@ -158,7 +156,7 @@ pub fn install(places: &Places, payload: &Payload, choices: Choices, owner: HWND
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
     tell(Step::Closing);
-    let running = close_running(places.port)?;
+    let running = close_running(places.port)?.or(close_old(places.port)?);
     tell(Step::Copying);
     if let Err(problem) = copy(places, payload) {
         // What was there before still works.
@@ -169,6 +167,7 @@ pub fn install(places: &Places, payload: &Payload, choices: Choices, owner: HWND
     }
 
     tell(Step::Entering);
+    places.old.adopt_settings(&places.data);
     let exe = places.exe();
     let startup = choices.startup.then(|| format!("\"{}\" --hidden", exe.display()));
     win::set_registry_text(&places.run_key, RUN_NAME, startup.as_deref());
@@ -188,6 +187,7 @@ pub fn install(places: &Places, payload: &Payload, choices: Choices, owner: HWND
         tell(Step::Asking);
         answer = Some(std::env::current_exe().map_or(Answer::Failed, |program| firewall::ask(owner, &program, true, &exe)));
     }
+    places.old.remove(&places.data);
     Ok(Report { firewall: answer, was_running: running.is_some() })
 }
 
@@ -201,8 +201,11 @@ fn explain(error: &io::Error, path: &Path) -> String {
     }
 }
 
+/// The files only differ in their endings, so those stay in the name.
 fn part_of(file: &Path) -> PathBuf {
-    file.with_extension("new")
+    let mut name = file.as_os_str().to_owned();
+    name.push(".new");
+    name.into()
 }
 
 /// First writes every file next to the old one, then swaps them. So a full drive can't leave half a widget.
@@ -224,7 +227,7 @@ fn copy(places: &Places, payload: &Payload) -> Result<(), String> {
 }
 
 /// A virus scanner can hold on to a file for a moment.
-fn patiently(mut work: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+pub fn patiently(mut work: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     for _ in 0..15 {
         match work() {
             Err(error) if error.kind() == ErrorKind::PermissionDenied || error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.0 as i32) => std::thread::sleep(Duration::from_millis(200)),
@@ -270,7 +273,7 @@ fn make_link(file: &Path, exe: &Path) -> windows::core::Result<()> {
 }
 
 /// Somebody can have made a shortcut with the same name to another copy. That one stays.
-fn leads_to(file: &Path, exe: &Path) -> bool {
+pub fn leads_to(file: &Path, exe: &Path) -> bool {
     let file = wide(&file.to_string_lossy());
     let mut target = [0u16; 1024];
     let mut read = || unsafe {
@@ -293,9 +296,16 @@ fn from_wide(text: &[u16]) -> String {
 
 /// Ends the running widget, after it has saved. Returns where it was started from.
 fn close_running(port: u16) -> Result<Option<PathBuf>, String> {
-    let title = win::title(port);
+    close(win::CLASS, &win::title(port))
+}
+
+fn close_old(port: u16) -> Result<Option<PathBuf>, String> {
+    close(old_name::CLASS, &old_name::title(port)).map_err(|_| STILL_RUNS.replace(NAME, "Phone Notify"))
+}
+
+fn close(class: PCWSTR, title: &[u16]) -> Result<Option<PathBuf>, String> {
     unsafe {
-        let Ok(window) = FindWindowW(win::CLASS, PCWSTR(title.as_ptr())) else { return Ok(None) };
+        let Ok(window) = FindWindowW(class, PCWSTR(title.as_ptr())) else { return Ok(None) };
         let mut process = 0;
         let thread = GetWindowThreadProcessId(window, Some(&mut process));
         let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, process) else { return Err(STILL_RUNS.into()) };
@@ -355,7 +365,7 @@ pub fn remove(places: &Places, with_data: bool, owner: HWND, tell: &dyn Fn(Step)
 
     tell(Step::Copying);
     if exe.is_file() {
-        patiently(|| fs::remove_file(&exe)).map_err(|_| format!("{} is still in use. Close Phone Notify and try again.", exe.display()))?;
+        patiently(|| fs::remove_file(&exe)).map_err(|_| format!("{} is still in use. Close XNOTIX and try again.", exe.display()))?;
     }
     for file in [places.apk(), part_of(&places.apk()), part_of(&exe)] {
         let _ = fs::remove_file(file);
@@ -384,7 +394,7 @@ pub fn remove(places: &Places, with_data: bool, owner: HWND, tell: &dyn Fn(Step)
     Ok(())
 }
 
-const COPY: &str = "phone-notify-uninstall-";
+const COPY: &str = "xnotix-uninstall-";
 
 /// A program can't delete its own file while it runs. So a copy in the temporary folder does the work.
 /// Returns false if this already is the copy.
@@ -422,6 +432,10 @@ pub fn erase_copy() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, PoisonError};
+
+    /// They share the entries of an installation with the old name.
+    static TURN: Mutex<()> = Mutex::new(());
 
     #[test]
     fn versions_are_numbers() {
@@ -432,10 +446,11 @@ mod tests {
     /// Installs, updates and removes in a folder of its own, without starting anything.
     #[test]
     fn installs_and_removes() {
-        let test = std::env::temp_dir().join(format!("phone-notify-install-{}", std::process::id()));
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let test = std::env::temp_dir().join(format!("xnotix-install-{}", std::process::id()));
         let mut places = Places::new(Some(&test));
         // Different from the one that the whole program is tested with.
-        (places.run_key, places.entry_key, places.port) = (r"Software\Phone Notify unit test\Run".into(), r"Software\Phone Notify unit test\Uninstall\PhoneNotify".into(), 45998);
+        (places.run_key, places.entry_key, places.port) = (r"Software\XNOTIX unit test\Run".into(), r"Software\XNOTIX unit test\Uninstall\XNOTIX".into(), 45998);
         let payload = Payload { exe: b"one", apk: b"app" };
         let choices = Choices { startup: true, desktop: true, firewall: true };
         let steps = std::cell::RefCell::new(vec![]);
@@ -459,7 +474,7 @@ mod tests {
         fs::create_dir_all(&places.data).unwrap();
         fs::write(places.data.join("settings.json"), "{}").unwrap();
         fs::write(places.folder.join("mine.txt"), "mine").unwrap();
-        win::set_registry_text(&places.run_key, RUN_NAME, Some(r#""C:\other\PhoneNotify.exe" --hidden"#));
+        win::set_registry_text(&places.run_key, RUN_NAME, Some(r#""C:\other\XNOTIX.exe" --hidden"#));
         remove(&places, false, HWND::default(), &|_| {}).unwrap();
         assert!(!places.exe().exists() && !places.apk().exists() && !places.start_menu.join(LINK).exists());
         assert!(places.folder.join("mine.txt").exists() && places.data.join("settings.json").exists() && places.starts_with_windows());
@@ -471,18 +486,56 @@ mod tests {
         remove(&places, true, HWND::default(), &|_| {}).unwrap();
         assert!(!places.folder.exists() && !places.data.exists() && !places.starts_with_windows());
 
-        win::remove_registry_key(r"Software\Phone Notify unit test");
+        win::remove_registry_key(r"Software\XNOTIX unit test");
+        fs::remove_dir_all(&test).unwrap();
+    }
+
+    /// The widget with the old name goes, and everything that was set stays.
+    #[test]
+    fn replaces_the_old_name() {
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let test = std::env::temp_dir().join(format!("xnotix-renamed-{}", std::process::id()));
+        let (run, entry) = (r"Software\Phone Notify test\Run", r"Software\Phone Notify test\Uninstall\PhoneNotify");
+        let old = test.join("apps").join("Phone Notify");
+        let (exe, link) = (old.join("PhoneNotify.exe"), test.join("start menu").join("Phone Notify.lnk"));
+        for folder in [&old, &test.join("start menu"), &test.join("data")] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(&exe, "old").unwrap();
+        fs::write(old.join("Phone Notify.apk"), "old").unwrap();
+        fs::write(test.join("data").join("settings.json"), r#"{"HasPaired":true,"Width":400.0,"Phone":"Pixel"}"#).unwrap();
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        make_link(&link, &exe).unwrap();
+        win::set_registry_text(entry, "InstallLocation", Some(&old.display().to_string()));
+        win::set_registry_text(run, "Phone Notify", Some(&format!("\"{}\" --hidden", exe.display())));
+
+        let mut places = Places::new(Some(&test));
+        assert_eq!(places.folder, test.join("apps").join(NAME), "it goes next to the old one");
+        assert!(places.old.starts_with_windows() && places.installed_version().is_none());
+        (places.run_key, places.entry_key, places.port) = (r"Software\XNOTIX rename test\Run".into(), r"Software\XNOTIX rename test\Uninstall\XNOTIX".into(), 45996);
+        install(&places, &Payload { exe: b"new", apk: b"app" }, Choices { startup: true, desktop: false, firewall: false }, HWND::default(), &|_| {}).unwrap();
+        assert!(places.exe().is_file() && places.start_menu.join(LINK).is_file() && places.starts_with_windows());
+        assert!(!old.exists() && !link.exists() && !test.join("data").exists());
+        assert!(win::registry_text(entry, "InstallLocation").is_none() && win::registry_text(run, "Phone Notify").is_none());
+        let text = fs::read_to_string(places.data.join("settings.json")).unwrap();
+        assert!(text.contains("\"Width\": 400") && text.contains("Pixel") && text.contains("\"HasPaired\": false"), "{text}");
+
+        win::remove_registry_key(r"Software\XNOTIX rename test");
+        win::remove_registry_key(r"Software\Phone Notify test");
         fs::remove_dir_all(&test).unwrap();
     }
 
     #[test]
     fn says_why_it_cannot_write() {
-        let test = std::env::temp_dir().join(format!("phone-notify-blocked-{}", std::process::id()));
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let test = std::env::temp_dir().join(format!("xnotix-blocked-{}", std::process::id()));
         fs::create_dir_all(&test).unwrap();
         fs::write(test.join("programs"), "a file where the folder should be").unwrap();
         let mut places = Places::new(Some(&test));
         places.port = 45997;
-        places.entry_key = r"Software\Phone Notify blocked test".into();
+        places.entry_key = r"Software\XNOTIX blocked test".into();
         places.folder = test.join("programs").join(NAME);
         let choices = Choices { startup: false, desktop: false, firewall: false };
         let error = install(&places, &Payload { exe: b"", apk: b"" }, choices, HWND::default(), &|_| {}).unwrap_err();

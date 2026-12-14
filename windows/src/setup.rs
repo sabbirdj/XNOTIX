@@ -1,4 +1,4 @@
-//! The window that installs and removes Phone Notify: a glass card that changes its size and content.
+//! The window that installs and removes XNOTIX: a glass card that changes its size and content.
 //! The setup program shows it to install. The widget shows it to remove itself, with --uninstall.
 //!
 //! For testing:
@@ -29,7 +29,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
-const CLASS: PCWSTR = w!("PhoneNotifySetup");
+const CLASS: PCWSTR = w!("XNOTIX-Setup");
 const WM_NEWS: u32 = WM_APP + 1;
 
 /// The window's size. The card in it is as high as its page needs.
@@ -123,6 +123,8 @@ struct Setup {
     asks_firewall: bool,
     delete_data: bool,
     installed: Option<String>,
+    /// The widget is there with its old name.
+    is_renamed: bool,
     has_paired: bool,
     report: Option<Report>,
     problem: String,
@@ -155,22 +157,24 @@ impl Setup {
         let look = wallpaper.look(&Settings::default(), options.theme.as_deref());
         let (send, news) = mpsc::channel();
         let installed = places.installed_version();
+        let is_renamed = installed.is_none() && places.old.folder().is_some();
         let page = if payload.is_some() { Page::Welcome } else { Page::Remove };
         let mut setup = Self {
-            stage: Stage::new(window, if payload.is_some() { "Phone Notify Setup" } else { "Remove Phone Notify" }),
+            stage: Stage::new(window, if payload.is_some() { "XNOTIX Setup" } else { "Remove XNOTIX" }),
             is_removing: payload.is_none(),
             page,
             layout: Layout::empty(),
             choices: Choices {
                 // On at first. An update keeps what it was.
-                startup: installed.is_none() || places.starts_with_windows(),
-                desktop: places.has_desktop_link(),
+                startup: if is_renamed { places.old.starts_with_windows() } else { installed.is_none() || places.starts_with_windows() },
+                desktop: places.has_desktop_link() || is_renamed && places.old.has_desktop_link(),
                 firewall: true,
             },
             asks_firewall: payload.is_some() && !firewall::is_allowed(&places.exe()),
             delete_data: false,
             has_paired: Settings::load(&places.data).has_paired,
             installed,
+            is_renamed,
             places,
             payload,
             report: None,
@@ -254,6 +258,9 @@ impl Setup {
                 } else {
                     rows.push(row(Act::ShowApp, "1. Get the app on your phone", "Copy this file to your Android phone and open it there.", Kind::Button("Show file")));
                     rows.push(row(Act::Nothing, "2. Scan the QR code", "In the app, tap Scan QR code and point your phone at the widget.", Kind::Plain));
+                    if self.is_renamed {
+                        rows.push(row(Act::Nothing, "3. Remove the old app", "Phone Notify on your phone isn't needed anymore.", Kind::Plain));
+                    }
                 }
                 rows
             }
@@ -268,12 +275,13 @@ impl Setup {
         let lines = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
         match self.page {
             Page::Welcome => match &self.installed {
+                None if self.is_renamed => (NAME.into(), lines(&["Phone Notify has a new name.", "Your settings move along."]), Some("Update"), None),
                 None => (NAME.into(), lines(&["Your phone's notifications,", "right on your desktop."]), Some("Install"), None),
                 Some(old) if install::is_newer(old, VERSION) => {
                     (format!("Go back to {VERSION}?"), vec![format!("The newer version {old} is installed."), "Your settings stay.".into()], Some("Install older version"), None)
                 }
                 Some(old) if old == VERSION => ("Install again?".into(), vec![format!("Version {old} is already installed."), "Your settings stay.".into()], Some("Install again"), None),
-                Some(old) => ("Update Phone Notify".into(), vec![format!("From version {old} to {VERSION}."), "Your settings stay.".into()], Some("Update"), None),
+                Some(old) => ("Update XNOTIX".into(), vec![format!("From version {old} to {VERSION}."), "Your settings stay.".into()], Some("Update"), None),
             },
             Page::Working => {
                 let step = match (self.step, self.is_removing) {
@@ -285,10 +293,13 @@ impl Setup {
                 };
                 (if self.is_removing { "Removing…" } else { "Installing…" }.into(), lines(&[step]), None, None)
             }
-            Page::Done if self.has_paired => ("All set".into(), lines(&["Phone Notify is installed.", "Your phone is still paired."]), Some("Open Phone Notify"), None),
-            Page::Done => ("All set".into(), lines(&["Phone Notify is installed.", "Two steps on your phone are left."]), Some("Open Phone Notify"), None),
-            Page::Remove => ("Remove Phone Notify?".into(), lines(&["This takes the widget off this PC.", "The app on your phone stays."]), Some("Remove"), Some("Cancel")),
-            Page::Removed => ("Removed".into(), lines(&["Phone Notify is off this PC.", "You can delete the app on your phone too."]), Some("Done"), None),
+            Page::Done if self.has_paired => ("All set".into(), lines(&["XNOTIX is installed.", "Your phone is still paired."]), Some("Open XNOTIX"), None),
+            Page::Done => {
+                let left = if self.is_renamed { "Three steps on your phone are left." } else { "Two steps on your phone are left." };
+                ("All set".into(), lines(&["XNOTIX is installed.", left]), Some("Open XNOTIX"), None)
+            }
+            Page::Remove => ("Remove XNOTIX?".into(), lines(&["This takes the widget off this PC.", "The app on your phone stays."]), Some("Remove"), Some("Cancel")),
+            Page::Removed => ("Removed".into(), lines(&["XNOTIX is off this PC.", "You can delete the app on your phone too."]), Some("Done"), None),
             Page::Failed => ("That didn't work".into(), vec![], Some("Try again"), Some("Close")),
         }
     }
@@ -856,7 +867,7 @@ unsafe fn show(options: &Options, payload: Option<&'static Payload>) {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         // Starting it again shows the one that's already open.
-        let mutex = if options.places.test.is_some() { w!(r"Local\PhoneNotifySetup-test") } else { w!(r"Local\PhoneNotifySetup") };
+        let mutex = if options.places.test.is_some() { w!(r"Local\XNOTIX-Setup-test") } else { w!(r"Local\XNOTIX-Setup") };
         let _open = CreateMutexW(None, false, mutex);
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if let Ok(other) = FindWindowW(CLASS, None) {
@@ -867,7 +878,7 @@ unsafe fn show(options: &Options, payload: Option<&'static Payload>) {
         let Ok(instance) = GetModuleHandleW(None) else { return };
         let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance.into(), lpszClassName: CLASS, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
         RegisterClassW(&class);
-        let title = if payload.is_some() { w!("Phone Notify Setup") } else { w!("Remove Phone Notify") };
+        let title = if payload.is_some() { w!("XNOTIX Setup") } else { w!("Remove XNOTIX") };
         let style = WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX;
         let Ok(window) = CreateWindowExW(WS_EX_LAYERED | WS_EX_APPWINDOW, CLASS, title, style, 0, 0, 1, 1, None, None, Some(instance.into()), None) else { return };
         for (size, kind) in [(SM_CXSMICON, ICON_SMALL), (SM_CXICON, ICON_BIG)] {
@@ -929,12 +940,12 @@ fn show_in_explorer(file: &Path) {
     }
 }
 
-/// Phone Notify gets a folder of its own inside the chosen one, so that it's never mixed with other files.
+/// XNOTIX gets a folder of its own inside the chosen one, so that it's never mixed with other files.
 fn pick_folder(owner: HWND) -> Option<PathBuf> {
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         dialog.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
-        let _ = dialog.SetTitle(w!("Where should Phone Notify go?"));
+        let _ = dialog.SetTitle(w!("Where should XNOTIX go?"));
         dialog.Show(Some(owner)).ok()?;
         let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let folder = PathBuf::from(path.to_string().unwrap_or_default());
@@ -953,8 +964,8 @@ mod tests {
 
     #[test]
     fn gets_its_own_folder() {
-        assert_eq!(own_folder(r"D:\Apps".into()), Path::new(r"D:\Apps\Phone Notify"));
-        assert_eq!(own_folder(r"D:\Apps\phone notify".into()), Path::new(r"D:\Apps\phone notify"));
-        assert_eq!(own_folder(r"D:\".into()), Path::new(r"D:\Phone Notify"));
+        assert_eq!(own_folder(r"D:\Apps".into()), Path::new(r"D:\Apps\XNOTIX"));
+        assert_eq!(own_folder(r"D:\Apps\xnotix".into()), Path::new(r"D:\Apps\xnotix"));
+        assert_eq!(own_folder(r"D:\".into()), Path::new(r"D:\XNOTIX"));
     }
 }

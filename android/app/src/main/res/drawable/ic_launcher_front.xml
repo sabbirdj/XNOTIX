@@ -1,13 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Two glass cards make an X, with the dot of a new notification. docs/images/logo.svg is the same. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,33c-9,0 -15.5,7 -15.5,16v11l-4.5,6.5v2.5h40v-2.5l-4.5,-6.5v-11c0,-9 -6.5,-16 -15.5,-16z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M48.5,72a5.5,5.5 0,0 0,11 0z" />
+    <group
+        android:scaleX="0.128"
+        android:scaleY="0.128"
+        android:translateX="52.5"
+        android:translateY="55.5">
+        <group android:rotation="45">
+            <path android:pathData="M-140 -53H140A42 42 0 0 1 182 -11V11A42 42 0 0 1 140 53H-140A42 42 0 0 1 -182 11V-11A42 42 0 0 1 -140 -53Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:endX="182"
+                        android:endY="0"
+                        android:startX="-182"
+                        android:startY="0"
+                        android:type="linear">
+                        <item android:color="#A8FFFFFF" android:offset="0" />
+                        <item android:color="#4DFFFFFF" android:offset="0.34" />
+                        <item android:color="#4DFFFFFF" android:offset="0.66" />
+                        <item android:color="#A8FFFFFF" android:offset="1" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+        <group android:rotation="-45">
+            <path android:pathData="M-140 -53H118.08A80 80 0 0 0 118.08 53H-140A42 42 0 0 1 -182 11V-11A42 42 0 0 1 -140 -53Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:endColor="#D6EAFF"
+                        android:endX="140"
+                        android:endY="0"
+                        android:startColor="#FFFFFF"
+                        android:startX="-182"
+                        android:startY="0"
+                        android:type="linear" />
+                </aapt:attr>
+            </path>
+        </group>
+        <path android:pathData="M67.87,-125.87a58,58 0,1 1,116,0a58,58 0,1 1,-116,0z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endColor="#FF6F4B"
+                    android:endX="183.87"
+                    android:endY="-67.87"
+                    android:startColor="#FFC46B"
+                    android:startX="67.87"
+                    android:startY="-183.87"
+                    android:type="linear" />
+            </aapt:attr>
+        </path>
+    </group>
 </vector>

@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -40,7 +40,7 @@ class PcLink(private val service: PhoneNotificationService) {
     private val power = service.getSystemService(PowerManager::class.java)
     private val alarms = service.getSystemService(AlarmManager::class.java)
     private val wakeLock = power
-        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhoneNotify:link")
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "XNOTIX:link")
         .apply { setReferenceCounted(false) }
     private val alarm = PendingIntent.getBroadcast(
         service, 0, Intent(ACTION_CHECK).setPackage(service.packageName), PendingIntent.FLAG_IMMUTABLE,
@@ -162,7 +162,7 @@ class PcLink(private val service: PhoneNotificationService) {
             LinkStatus.State.SEARCHING
         } catch (e: RuntimeException) {
             // Android can refuse things at odd moments, such as while it restarts this service.
-            Log.w("PhoneNotify", "The connection ended", e)
+            Log.w("XNOTIX", "The connection ended", e)
             LinkStatus.State.SEARCHING
         }
     }
@@ -273,7 +273,7 @@ class PcLink(private val service: PhoneNotificationService) {
     private fun now() = SystemClock.elapsedRealtime()
 
     private companion object {
-        const val ACTION_CHECK = "app.phonenotify.CHECK"
+        const val ACTION_CHECK = "app.xnotix.CHECK"
         val CLOSED = JSONObject()
         val CHECK = JSONObject()
         const val CHECK_MS = 60_000L

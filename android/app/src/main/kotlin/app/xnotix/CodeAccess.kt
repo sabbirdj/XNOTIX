@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.app.Activity
 import android.companion.AssociationInfo

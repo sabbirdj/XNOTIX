@@ -214,6 +214,13 @@ impl CardList {
         self.extent.target
     }
 
+    /// From the top of the first card to the bottom of the last one. None without any cards.
+    pub fn cards_height(&self) -> Option<f64> {
+        let last = self.sections.last()?;
+        let below = if last.heading.is_some() { GAP * 1.5 } else { GAP };
+        Some(self.extent.target - 2.0 * TOP - below)
+    }
+
     pub fn show(&mut self, sections: Vec<Section>, is_pile: bool) {
         let top = self.sections.first().and_then(|s| s.cards.first()).and_then(|c| self.card_index(c));
         self.source = top.filter(|_| self.is_pile && !is_pile).map(|i| (self.entries[i].y.value, self.entries[i].height.value));

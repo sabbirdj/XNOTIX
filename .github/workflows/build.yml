@@ -1,0 +1,60 @@
+# Builds the phone app, the widget and the setup program from this source code, and runs the tests.
+# The phone app from here has a test key, so these files are for trying out, not for giving to others.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell
+    env:
+      KOTLIN_VERSION: 2.3.10
+      KOTLIN_SHA256: c8d546f9ff433b529fb0ad43feceb39831040cae2ca8d17e7df46364368c9a9e
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get the Kotlin compiler
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $zip = "$env:RUNNER_TEMP\kotlin.zip"
+          Invoke-WebRequest "https://github.com/JetBrains/kotlin/releases/download/v$env:KOTLIN_VERSION/kotlin-compiler-$env:KOTLIN_VERSION.zip" -OutFile $zip -UseBasicParsing
+          if ((Get-FileHash $zip).Hash -ne $env:KOTLIN_SHA256) { throw 'This is not the Kotlin compiler that was expected.' }
+          Expand-Archive $zip $env:RUNNER_TEMP
+
+      - name: Build the phone app
+        run: .\android\build.ps1 -Java $env:JAVA_HOME_21_X64 -Kotlin "$env:RUNNER_TEMP\kotlinc"
+
+      - name: Build the widget and the setup program
+        run: |
+          rustup set default-host x86_64-pc-windows-gnu
+          .\windows\build.ps1
+
+      - name: Run the tests
+        working-directory: windows
+        run: cargo test --locked
+
+      - name: Show what was built
+        run: Get-ChildItem dist | Get-FileHash | Format-Table -AutoSize @{ Name = 'File'; Expression = { Split-Path $_.Path -Leaf } }, Hash
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: XNOTIX
+          path: dist
+          if-no-files-found: error
+          retention-days: 14

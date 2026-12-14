@@ -1,6 +1,6 @@
 # Third-party notices
 
-Phone Notify is made with the open source software below. Parts of it are inside the finished programs. Thank you to everyone who made it.
+XNOTIX is made with the open source software below. Parts of it are inside the finished programs. Thank you to everyone who made it.
 
 ## In the Windows programs
 

@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.accessibilityservice.AccessibilityService
 import android.content.BroadcastReceiver

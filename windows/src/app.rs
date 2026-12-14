@@ -4,6 +4,7 @@ use crate::card::CardView;
 use crate::control::{self, Act, Control, Facts, HistoryEntry, Kind, PAGES, Page, Value};
 use crate::glass::{Look, Wallpaper};
 use crate::list::{Key, Section};
+use crate::old_name::OldPlaces;
 use crate::panel::{Info, Panel};
 use crate::phone::{Event, Server, Status};
 use crate::policy;
@@ -101,7 +102,10 @@ fn stop_timer(window: HWND, id: usize) {
 
 impl App {
     pub fn new(options: Options, hidden: HWND, panel: HWND, popups: HWND) -> Self {
-        let folder = options.data.clone().unwrap_or_else(|| PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Phone Notify"));
+        let folder = options.data.clone().unwrap_or_else(|| PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("XNOTIX"));
+        if options.data.is_none() {
+            OldPlaces::new(None).adopt_settings(&folder);
+        }
         let mut settings = Settings::load(&folder);
         let code = settings.code(options.import_code.as_deref());
         let server = Server::new(options.port, options.is_local);
@@ -549,7 +553,7 @@ impl App {
             return;
         }
         self.told = Some(self.status);
-        let text = if self.status == Status::OldApp { "Phone Notify there is older than this widget." } else { "Open the widget's menu and choose Pair a phone." };
+        let text = if self.status == Status::OldApp { "Install XNOTIX there. It replaces Phone Notify." } else { "Open the widget's menu and choose Pair a phone." };
         let view = CardView { key: "problem".into(), app: "!".into(), title: self.status_text(), text: text.into(), when: "now".into(), ..Default::default() };
         self.pop_up(Popup { view, conversation: None, left: self.settings.seconds.max(10.0), is_own: true });
     }
@@ -863,7 +867,7 @@ impl App {
             if let Some((left, top)) = self.options.place {
                 (x, y) = (left - 1000, top);
             }
-            let window = CreateWindowExW(WINDOW_EX_STYLE(0), crate::CLASS, w!("Phone Notify control center"), style, x, y, w, h, None, None, None, None).ok()?;
+            let window = CreateWindowExW(WINDOW_EX_STYLE(0), crate::CLASS, w!("XNOTIX control center"), style, x, y, w, h, None, None, None, None).ok()?;
             for (size, kind) in [(16, ICON_SMALL), (32, ICON_BIG)] {
                 if let Some(icon) = win::icon((size as f32 * scale) as i32) {
                     SendMessageW(window, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon.0 as isize)));
@@ -903,9 +907,10 @@ impl App {
             starts_with_windows: settings::starts_with_windows(),
             can_start_with_windows: self.options.data.is_none(),
             screens: win::screens().len(),
+            overlap: self.panel.stage.is_visible && win::overlap(&self.panel.closed_area(), &self.popups.first_area()),
             icons: self.settings.apps.keys().filter_map(|pkg| Some((pkg.clone(), self.store.icon(pkg)?.clone()))).collect(),
             history: &self.history,
-            memory: format!("Phone Notify {}, made in Rust.", env!("CARGO_PKG_VERSION")),
+            memory: format!("XNOTIX {}, made in Rust.", env!("CARGO_PKG_VERSION")),
         };
         control.set_rows(control::rows(control.page, control.app.as_deref(), &self.settings, &facts));
         self.control = Some(control);
@@ -1022,6 +1027,10 @@ impl App {
                 if let Some(control) = &mut self.control {
                     control.open(Page::Apps, None);
                 }
+            }
+            Act::PutStackBack => {
+                self.settings.panel_place = PanelPlace::Free;
+                self.settings_changed();
             }
             Act::AddRule => {
                 self.settings.rules.push(Default::default());
@@ -1415,7 +1424,7 @@ impl App {
             WM_MOVE => (c.stage.x, c.stage.y) = (px, py),
             WM_GETMINMAXINFO => {
                 let info = unsafe { &mut *(l.0 as *mut MINMAXINFO) };
-                info.ptMinTrackSize = POINT { x: (640.0 * c.stage.scale) as i32, y: (420.0 * c.stage.scale) as i32 };
+                info.ptMinTrackSize = POINT { x: (640.0 * c.stage.scale) as i32, y: (540.0 * c.stage.scale) as i32 };
             }
             WM_DPICHANGED => {
                 let area = unsafe { *(l.0 as *const RECT) };
@@ -1543,7 +1552,7 @@ impl App {
     fn tray_icon(&self) -> NOTIFYICONDATAW {
         let mut tip = [0; 128];
         // The last one stays 0, which ends the text.
-        for (to, from) in tip[..127].iter_mut().zip(win::wide(&format!("Phone Notify\n{}", self.status_text()))) {
+        for (to, from) in tip[..127].iter_mut().zip(win::wide(&format!("XNOTIX\n{}", self.status_text()))) {
             *to = from;
         }
         NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: self.hidden, uID: 1, uFlags: NIF_TIP, szTip: tip, ..Default::default() }

@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.app.Notification
 import android.app.NotificationManager

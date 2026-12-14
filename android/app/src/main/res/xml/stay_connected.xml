@@ -4,5 +4,5 @@
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
     android:description="@string/stay_connected_description"
-    android:settingsActivity="app.phonenotify.MainActivity"
+    android:settingsActivity="app.xnotix.MainActivity"
     android:summary="@string/stay_connected_summary" />

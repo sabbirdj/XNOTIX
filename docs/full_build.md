@@ -1,8 +1,8 @@
-# Phone Notify: full build guide
+# XNOTIX: full build guide
 
-How to build Phone Notify from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
+How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes widget **0.8.0** with its setup program, and phone app **0.6** (version code 6). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.0.0**: the widget, its setup program and the phone app (version code 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -50,6 +50,7 @@ These were chosen by the owner of the project. Keep them.
 - **Native Rust.** The first version was C# with WPF and used 202 MB of memory. That's why it was rebuilt.
 - **3 or more notifications become one stack.** A click opens it, grouped by app.
 - **Swiping clears in both directions**, left and right, with the same distances.
+- **The stack and the pop-ups have separate positions.** Nothing about the place or size of one changes the other.
 - **The position can be locked**, so that dragging a card can't move the widget by accident.
 - **No header bar.** Settings, clear all and "Show less" only show while the stack is open.
 - **The phone app stays connected through an accessibility service** and always connects again by itself.
@@ -67,7 +68,7 @@ These were chosen by the owner of the project. Keep them.
 - Swipe a card left or right to clear it on the PC and the phone. A short swipe shows a "Clear" button instead, on the side the card moved away from.
 - Swiping or clicking × on the closed stack never clears at once. It offers "Clear All", which has to be clicked.
 - × on a heading and "clear all" ask once more: the × grows into "Clear" for 4 seconds.
-- Drag any card up or down to move the whole widget. The place is remembered.
+- Drag any card up or down to move the whole widget. The place is remembered. Or choose one of nine places for it, like for the pop-ups. In the bottom row it opens upwards.
 - **Lock position** keeps it there: dragging does nothing then, while clicks and swipes still work. It's off at first.
 - Each message of a chat is its own card. Group chats show the group's name and the sender's photo with the app icon as a small badge.
 - One-time codes get a "Copy 123456" button. Once it has copied, it says "Copied".
@@ -79,12 +80,12 @@ These were chosen by the owner of the project. Keep them.
 
 **Pop-ups**
 
-- New notifications slide in at the edge of the screen (top left by default) and leave after 6 seconds.
+- New notifications slide in at the edge of the screen (top left by default) and leave after 6 seconds. Their place has nothing to do with the widget's.
 - At most 3 at once. One pop-up per conversation, which always shows its newest message.
 - They wait while the pointer is on one. Swipe to either side to hide. Click to open the widget.
 - None while a full-screen app or game runs, during a presentation, while the PC is locked, or while the widget is kept on top and shows anyway.
 
-**The control center** has 11 pages: Overview, Position, Glass and look, Animation, Pop-ups, Sound, Quiet time, Apps, Rules, History, Widget and system. Every change works at once.
+**The control center** has 12 pages: Overview, Pop-up position, Stack position, Glass and look, Animation, Pop-ups, Sound, Quiet time, Apps, Rules, History, Widget and system. Every change works at once.
 
 **The setup program** is one file with both programs inside. It installs the widget for the current user, updates it, and puts it into Windows' list of installed apps, where it can be removed again. It looks like the widget.
 
@@ -138,7 +139,18 @@ An app's stack that was clicked:
  ╭ card ╮
 ```
 
-The program icon is a white bell on a violet rounded square (`#5B50C8`), in the sizes 16, 20, 24, 32, 48 and 256. The phone's launcher icon is the same bell on a gradient from `#6E63E6` to `#3A2FA3`. Part 5 says how the bell is drawn.
+**The logo** is an X made of two crossing glass cards on blue, with the orange dot of a new notification at its top right end. It stands for the name, the cards and the pop-ups at the same time. The same drawing is the icon of the widget, the setup program and the phone app. On a square of 512 × 512:
+
+| Part | Shape and color |
+|---|---|
+| Square | Corners 116. Gradient from the top left to the bottom right: `#0B2A8C`, `#1670F2` in the middle, `#27C4F5` |
+| Back card | 364 × 106, corners 42, its middle at (250, 262), turned by 45° so it goes from the top left to the bottom right. White, 66% solid at both ends and 30% between a third and two thirds of its length |
+| Front card | The same size and middle, turned the other way. White to `#D6EAFF`, solid. Its upper end has a round bite, 80 in radius, around the dot |
+| Dot | Radius 58, on the front card's line, 178 from the middle. Gradient from `#FFC46B` to `#FF6F4B` |
+
+The bite leaves a gap of 22 around the dot, so it still reads as a dot when the icon is tiny. For 24 pixels and less there's a second drawing with thicker cards (392 × 124, corners 44), a larger dot (radius 72, bite 96) and a back card that's 82% and 50% solid.
+
+The program icon has the sizes 16, 20, 24, 32, 40, 48, 64 and 256. Draw it once for each size instead of shrinking one picture, so the small ones stay sharp.
 
 ## 1.5 How it was made
 
@@ -151,6 +163,8 @@ This is the real history, and why each change happened:
 5. **One stack for everything**, no header, the new phone app and the accessibility service, because the phone kept losing the connection while it slept.
 6. **Locking the position** and **swiping in both directions**, after using it for a while.
 7. **The setup program**, so that others can install it without help.
+8. **Separate positions** for the stack and the pop-ups, because moving one always moved the other.
+9. **A name and a logo of its own.** Until then it was called Phone Notify, which says what it does but is used by many things. A name that nobody else uses can be found, and it's needed for a signature (3.23).
 
 When building again, **skip the C# step** and go straight to Rust.
 
@@ -174,6 +188,8 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 1.0.0 | New name and logo: Phone Notify became XNOTIX. The setup program replaces the old one and keeps the settings (3.22). The phone app has the same version from now on. Its id is new, so it has to be installed, allowed and paired once more. |
+| 0.9.0 | The stack and the pop-ups each have their own page for their place, distances and width. The stack can stand in nine places too, and grows upwards at the bottom. |
 | 0.8.0 | The phone can get a name of your own. |
 | 0.7.1 | The button for one-time codes says whether it worked, and waits its turn if another program is using the clipboard. With phone app 0.6, codes also arrive from Android 15 and newer. |
 | 0.7.0 | Setup program. The widget can quit when another program asks, and can remove itself from the PC. |
@@ -188,12 +204,18 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 ## 2.1 For the widget
 
 1. Install Rust with `rustup` from https://rustup.rs. Version used: **1.100.1**. Any newer stable version should work.
-2. Choose the host `x86_64-pc-windows-gnu` and the `minimal` profile if you have no Visual Studio. With Visual Studio's C++ tools you can keep the default `msvc` host.
-3. Add the target the widget is built for:
+2. Choose the host `x86_64-pc-windows-gnu` and the `minimal` profile. Visual Studio's `msvc` host doesn't work here, because the libraries from the next step don't exist for it.
+3. Add the target the widget is built for, and the libraries that take the place of MinGW:
 
 ```powershell
 rustup target add x86_64-pc-windows-gnullvm
 ```
+
+```powershell
+rustup component add rust-mingw --target x86_64-pc-windows-gnullvm
+```
+
+The first can be written into `rust-toolchain.toml`, so it happens by itself. The second can't, so the build script (3.21) checks for it and gets it.
 
 4. In the project's `.cargo\config.toml`, set three things, so that a plain `cargo build` is right:
 
@@ -218,7 +240,9 @@ rustup target add x86_64-pc-windows-gnullvm
 ```
 project\
   README.md  LICENSE           for people who find the project
+  PRIVACY.md                   what is sent and saved, see 3.23
   THIRD-PARTY-NOTICES.md       the libraries and their licenses
+  .github\workflows\build.yml  builds and tests every change on GitHub, see 5.10
   .gitignore  .gitattributes   keep keys, pairing codes and built files out of Git
   windows\                     the widget and the setup program
     .cargo\config.toml         see 2.1
@@ -226,7 +250,7 @@ project\
     Cargo.toml  Cargo.lock     see 2.4
     build.rs                   see 3.1
     build.ps1                  see 3.21
-    assets\app.ico             16, 20, 24, 32, 48 and 256 pixels
+    assets\app.ico             16, 20, 24, 32, 40, 48, 64 and 256 pixels
     src\                       one file for each job, see the table in Part 3
   android\
     build.ps1                  builds the APK, see 5.9
@@ -261,7 +285,7 @@ The `windows` crate only contains what you ask for. These are the features it ne
 | Security | `Security`, `Security_Cryptography` |
 | System | `Foundation`, `Globalization`, `Media_Audio`, `Storage_FileSystem`, `System_Com`, `System_DataExchange`, `System_LibraryLoader`, `System_Memory`, `System_Ole`, `System_Registry`, `System_SystemInformation`, `System_Threading`, `System_Time`, `System_Variant` |
 
-**Package**: name `phone-notify`, version 0.8.0, edition 2024, not published. The program is called `PhoneNotify`. A second one, `PhoneNotifySetup`, is only built with the feature `setup`, because the finished widget goes inside it (3.21).
+**Package**: name `xnotix`, version 1.0.0, edition 2024, not published. The program is called `XNOTIX`. A second one, `XNOTIX-Setup`, is only built with the feature `setup`, because the finished widget goes inside it (3.21).
 
 **Release build**: `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`. Normal builds use `opt-level = 1`, because drawing without any optimization is too slow to judge the motion. Keep `Cargo.lock`, so the versions stay the same on every PC.
 
@@ -295,6 +319,7 @@ Build the parts in this order. Each one only needs the ones before it. One file 
 | 3.18 | `app` | Connects the parts |
 | 3.19 | `main` | The start and the loop |
 | 3.21 | `firewall`, `install`, `setup`, `setup_main` | The setup program, and removing the widget |
+| 3.22 | `old_name` | Coming from the old name |
 
 **Units.** All sizes are in units: 1 unit is 1 pixel at 100% display scaling. Windows' scaling is applied at the very end, when drawing, so nothing else has to know about it.
 
@@ -307,7 +332,7 @@ The build script writes the Windows resource file by itself, byte for byte, so n
 | Resource | Content |
 |---|---|
 | Icons (type 3) and icon group (type 14, number 1) | Every size in `app.ico` |
-| Version (type 16, number 1) | The version from `Cargo.toml`. File description and product name "Phone Notify", internal name "PhoneNotify", original filename "PhoneNotify.exe". Language 0409, code page 04B0. |
+| Version (type 16, number 1) | The version from `Cargo.toml`. File description and product name "XNOTIX", internal name "XNOTIX", original filename "XNOTIX.exe", company "The XNOTIX contributors", and the copyright line of the license. Language 0409, code page 04B0. |
 | Manifest (type 24, number 1) | See below |
 
 The file starts with one empty resource of 32 bytes. Every resource is padded to a multiple of 4 bytes. The text parts of the version are padded the same way, and their lengths include the parts inside them.
@@ -320,7 +345,7 @@ The manifest says three things:
 
 Scaling is **not** in the manifest. The program asks for it when it starts (3.19).
 
-**Done when** the exe shows its icon and "Phone Notify" in its properties.
+**Done when** the exe shows its icon and "XNOTIX" in its properties.
 
 ## 3.2 Springs: how everything moves
 
@@ -454,7 +479,7 @@ The frame reaches 13 units beyond the card for the shadow. Keep frames by size a
 
 ## 3.6 What it remembers
 
-Saved as `%APPDATA%\Phone Notify\settings.json`, readable, with names written `LikeThis`.
+Saved as `%APPDATA%\XNOTIX\settings.json`, readable, with names written `LikeThis`.
 
 - Write a second file (`settings.part`) first and then swap them, so a power cut can't leave half a file.
 - A damaged file means starting fresh. A missing value means its default.
@@ -464,13 +489,14 @@ Saved as `%APPDATA%\Phone Notify\settings.json`, readable, with names written `L
 | Setting | Saved as | Default | Range or choices |
 |---|---|---|---|
 | **Widget** | | | |
-| Width of the cards | `Width` | 356 | 300 to 520 |
+| Width of the stack | `Width` | 356 | 300 to 520 |
 | One stack from | `StackFrom` | 3 | 2 to 10, 0 = never |
 | Stacks inside | `GroupBy` | `App` | By app, By conversation (`Conversation`), Off |
 | Show ongoing ones | `ShowOngoing` | on | |
 | Lines of text | `TextLines` | 4 | 1 to 12 |
 | Keep on top | `KeepOnTop` | off | |
-| Place | `PanelPlace` | `Free` | Where I drag it, Left side (`TopLeft`), Right side (`TopRight`) |
+| Place | `PanelPlace` | `TopRight` | The same nine as for pop-ups, or where it was dragged (`Free`) |
+| Distance from the side, and from the top or bottom | `PanelEdgeX`, `PanelEdgeY` | 12 | 0 to 400 |
 | Place it was dragged to | `Left`, `Top` | none | In units of the main screen |
 | Lock position | `LockPosition` | off | |
 | Key to show or hide | `Hotkey` | `Off` | Ctrl + Alt + N (`CtrlAltN`), Ctrl + Shift + N (`CtrlShiftN`), Alt + N (`AltN`), Ctrl + Alt + Space (`CtrlAltSpace`) |
@@ -480,6 +506,7 @@ Saved as `%APPDATA%\Phone Notify\settings.json`, readable, with names written `L
 | Screen | `Screen` | `Main` | Main screen, Where the pointer is (`Pointer`), Second screen (`Second`), Third screen (`Third`) |
 | Distance from the side | `EdgeX` | 20 | 0 to 400 |
 | Distance from the top or bottom | `EdgeY` | 12 | 0 to 400 |
+| Width of the pop-ups | `PopupWidth` | 356 | 300 to 520 |
 | Stay for | `Seconds` | 6 | 0 to 60, 0 = until closed |
 | Most at the same time | `Most` | 3 | 1 to 6 |
 | Newest first | `NewestFirst` | on | |
@@ -522,11 +549,15 @@ Saved as `%APPDATA%\Phone Notify\settings.json`, readable, with names written `L
 
 **The pairing code** has 16 symbols from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no 0, O, 1 or I). 32 symbols divide 256 evenly, so a random byte modulo 32 gives every symbol the same chance. That's 80 bits. It's saved encrypted with Windows' `CryptProtectData`, so only this Windows user can read it. Never write it to a log. It's made on the first start, or taken from the file given with `--import-code` if that has a proper code.
 
-**Start with Windows**: the value `Phone Notify` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the exe's path in quotes followed by `--hidden`.
+**Start with Windows**: the value `XNOTIX` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the exe's path in quotes followed by `--hidden`.
 
 **The phone's name** is the user's own name for it, or else what the phone calls itself. Names belong to a phone, not to the pairing, so a second phone doesn't get the name of the first, and the first still has its name when it comes back. Spaces at both ends are left out. An empty name, or the phone's own, removes the saved one. The name stays on this PC: the phone isn't told.
 
-**Resetting** keeps the pairing, the names for phones, the place it was dragged to and the list of known apps.
+**Settings from the old name** are copied once (3.22).
+
+**Files from before 0.9** have no `PopupWidth`, because one width was for both. Take the widget's width then, so nothing looks different after the update. `Free` without a saved place means it was never dragged: that's the top right corner.
+
+**Resetting** keeps the pairing, the names for phones, the widget's place with its distances, and the list of known apps.
 
 ## 3.7 Encryption
 
@@ -759,8 +790,14 @@ A layered window without a frame, 20 wider on each side than the cards for the s
 
 **Place**
 
-- First place, and "Right side": the top right corner, with 12 between the cards and the screen's edges. "Left side" is the same on the left. Both are on the main screen.
-- A place it was dragged to is used only if a point in its middle, 40 below its top, is on one of the screens. Otherwise it goes to the top right, because that screen may be gone.
+- Nine places, 3 columns and 3 rows, on the main screen. The first one is the top right corner, with 12 between the cards and the edges of the screen. The distances come from the widget's own settings. The window itself is 20 wider on each side, so it reaches a little over the edge.
+- **The top row** grows down. **The middle row** stays centered. **The bottom row** grows up: its lowest card always keeps its distance from the taskbar.
+- In the middle and bottom rows the window is as tall as the screen without the taskbar, and the cards start further down in it. How far is worked out again whenever cards come, go or open: the free room minus the height of the cards, or half of that in the middle. Move it with the same spring as the cards, at the same time. Then a card that stays doesn't move at all when another one arrives.
+- With more cards than fit, they start at the top and scroll, in every row. While there's room left, nothing scrolls.
+- With large distances at the bottom, the window ends 20 below the lowest card, which is enough for its shadow.
+- The card for an empty widget and the pairing card stand in the same place as the stack.
+- A place it was dragged to is used only if a point in its middle, 40 below its top, is on one of the screens. Otherwise it goes to the top right, because that screen may be gone. There it grows down.
+- **Nothing here may use a setting of the pop-ups**, and the other way around.
 - Its scaling comes from the screen it's on.
 
 **The buttons above an open stack** are 40 high with 12 below them. They slide in from 14 above and fade in, while the list moves down to make room.
@@ -780,9 +817,10 @@ A layered window without a frame, 20 wider on each side than the cards for the s
 **Dragging the widget**
 
 - Moving more than 8 units in any direction that isn't a swipe drags the widget, also when it starts on a button.
-- Dropping it saves the place and changes the setting to "Where I drag it".
+- Dropping it saves the place and changes the setting to `Free`.
+- From the middle or bottom row, the window jumps down by as much as the cards were lowered, and the cards up by the same. So they stay under the pointer, and from then on they grow down.
 - **With the position locked**, that movement does nothing. It also cancels the click, so a stack doesn't open by accident when someone tries to drag it. Swiping sideways still works, even after moving up or down first. The saved place doesn't change.
-- Only dragging is locked. Choosing "Left side" or "Right side" in the control center still moves the widget, because that's a clear choice.
+- Only dragging is locked. Choosing a place in the control center still moves the widget, because that's a clear choice.
 
 **The card for an empty widget** is 88 high: title 14 bold at 23, text 13 in the secondary color at 45, both centered. It fades in once the last card is gone.
 
@@ -791,7 +829,7 @@ A layered window without a frame, 20 wider on each side than the cards for the s
 | Connected | You're all caught up | New notifications on {phone} show here. |
 | Waiting | Waiting for your phone | It connects by itself on the same network. |
 | Wrong code | Your phone used a different code | Click here to pair it again. |
-| Old app | Update the app on your phone | Phone Notify there is older than this widget. |
+| Old app | Update the app on your phone | Install XNOTIX there. It replaces Phone Notify. |
 | Port taken | Close the other widget first | Only one can listen to your phone. |
 
 The titles are also the status text in the control center and the tooltip next to the clock, except for "Connected to {phone}". {phone} is the user's own name for it, if there is one (3.6).
@@ -812,9 +850,9 @@ The QR code is always black on white, in both themes, with 5 units for each squa
 
 | State | What to do |
 |---|---|
-| Normal | In the Phone Notify app, tap Scan QR code and point your phone here. Both must be on the same network. |
-| Wrong code | Your phone used a different code. Scan this one in the Phone Notify app. |
-| Old app | The app on your phone is older than this widget. Install the newest Phone Notify there first. |
+| Normal | In the XNOTIX app, tap Scan QR code and point your phone here. Both must be on the same network. |
+| Wrong code | Your phone used a different code. Scan this one in the XNOTIX app. |
+| Old app | The app on your phone is too old. Install XNOTIX there first. It replaces Phone Notify. |
 | Port taken | Another widget is already listening to your phone. Close it first. |
 | No network | The address says "Not on a network", and there's no QR code. |
 
@@ -836,12 +874,12 @@ A second layered window, always on top, that never takes the keyboard from the a
 
 ## 3.17 The control center
 
-A normal window, 880 × 660 inside, at least 640 × 420, in the middle of the screen the widget is on. Its title is "Phone Notify control center" and its title bar gets the page's color. Opening it again shows the same window.
+A normal window, 880 × 660 inside, at least 640 × 540, in the middle of the screen the widget is on. Its title is "XNOTIX control center" and its title bar gets the page's color. Opening it again shows the same window.
 
 **A page is just a list of rows.** Each row has a label, an optional note, a kind and a small function that changes the settings. After every change the page is built again. This keeps 40 settings readable, and a new setting is one more line.
 
 - **Every change applies at once**, also while a slider moves.
-- Changes on the Position page that concern pop-ups, all changes on the Animation page, and "Show" on the Pop-ups page show a test pop-up 350 ms later, and take away the last one. With a slider, only when it's released.
+- Changes on the Pop-up position page, all changes on the Animation page, and "Show" on the Pop-ups page show a test pop-up 350 ms later, and take away the last one. With a slider, only when it's released.
 - Text fields are Windows' own, because typing, selecting and input methods are hard to get right. Everything else is drawn.
 
 ### Layout
@@ -882,7 +920,8 @@ A normal window, 880 × 660 inside, at least 640 × 420, in the middle of the sc
 | Page | Icon | Badge color |
 |---|---|---|
 | Overview | `E80F` | `0xFF0A78E6` |
-| Position | `E7F4` | `0xFF5856D6` |
+| Pop-up position | `E7F4` | `0xFF5856D6` |
+| Stack position | `E81E` | `0xFF8F6A3E` |
 | Glass and look | `E790` | `0xFFB04BD0` |
 | Animation | `E768` | `0xFFD9377E` |
 | Pop-ups | `E8BD` | `0xFFD93A32` |
@@ -900,13 +939,19 @@ Bold names below are headings. Everything else is a row, in this order.
 - Status: the dot is in the good color when connected, secondary when waiting, attention for a problem. Note: "New notifications pop up on this PC.", "Quiet time is on, so nothing pops up." or "Pop-ups are turned off."
 - Switches: Pop-ups. Do not disturb, with the note "Nothing pops up until you turn this off." Sound.
 - **Try it**: buttons "Show a test pop-up" and "Show three".
-- **Phone**: text field "Name" with the phone's name in it. Note: "Leave it empty for its own name, Google Pixel 9." It shows once a phone has connected, also while that phone is away. Each letter changes the status above at once, and the tooltip next to the clock when the settings are saved. If another phone connects meanwhile, the field takes over that phone's name. Below, buttons "Pair a phone" and "Show the widget", then the version: "Phone Notify 0.8.0, made in Rust."
+- **Phone**: text field "Name" with the phone's name in it. Note: "Leave it empty for its own name, Google Pixel 9." It shows once a phone has connected, also while that phone is away. Each letter changes the status above at once, and the tooltip next to the clock when the settings are saved. If another phone connects meanwhile, the field takes over that phone's name. Below, buttons "Pair a phone" and "Show the widget", then the version: "XNOTIX 0.9.0, made in Rust."
 
-**Position**
+**Pop-up position**
 
+- A note: "This only moves the pop-ups. The stack has its own page." If both are in the same place, it says "Both are in the same place now, so pop-ups cover the stack. Move one of them." To find out, compare where the first pop-up goes (90 high) with where the closed stack is (110 high), on the screen, and only while the widget shows.
 - **Where pop-ups appear**: the nine places, "Place on the screen". Menu "Screen", which only offers as many as there are. Slider "Distance from the side", not for the middle column. Slider "Distance from the top" or "Distance from the bottom", not for the middle row. Both 0 to 400 in steps of 4, shown as "20 px".
-- **The widget**: choice "Place". Its note is "To put it anywhere, drag a card up or down.", or "To drag it somewhere else, unlock it first." while it's locked. Switch "Lock position", with the note "Dragging a card doesn't move the widget." Switch "Keep on top of other windows".
-- **Size**: slider "Width of the cards", 300 to 520 in steps of 4.
+- **Size**: slider "Width of the pop-ups", 300 to 520 in steps of 4.
+
+**Stack position**
+
+- A note: "This only moves the stack. The pop-ups have their own page.", or the same warning as above.
+- **Where the stack is**: the nine places, "Place on the screen", with no place selected while it stands where it was dragged. The note is "To put it anywhere else, drag a card up or down.", or "To drag it somewhere else, unlock it first." while it's locked, or "It's where you dragged it. Choose a place to move it there." The same two distance sliders, for the stack alone, not while it stands where it was dragged. Button "Back to where I dragged it", if it was ever dragged and is somewhere else now. Switch "Lock position", with the note "Dragging a card doesn't move the stack." Switch "Keep on top of other windows", with the note "New notifications show there then, without a pop-up."
+- **Size**: slider "Width of the stack", 300 to 520 in steps of 4.
 
 **Glass and look**
 
@@ -963,7 +1008,7 @@ The tints: Blue `0A84FF`, Indigo `5E5CE6`, Purple `BF5AF2`, Pink `FF375F`, Red `
 
 - **The widget**: menu "Put everything in one stack": From 2, 3, 4, 5 or 10 notifications, or Never. Note: "Click the stack to open it. The buttons for clearing and settings show then too." Choice "Stacks inside". Switch "Show ongoing ones", with the note "Such as music, downloads and calls."
 - **Windows**: switch "Start with Windows", in a test copy with the note "Not available in a test copy." Menu "Key to show or hide the widget".
-- **Start over**: buttons "Reset all settings" and "Quit Phone Notify". Both ask first: the button turns to the attention color and says "Click again to confirm" for 4 seconds. Note: "Resetting keeps your phone paired, and its name."
+- **Start over**: buttons "Reset all settings" and "Quit XNOTIX". Both ask first: the button turns to the attention color and says "Click again to confirm" for 4 seconds. Note: "Resetting keeps your phone paired, and its name."
 
 Text fields say "Separate them with commas, such as: …" with their example as the note.
 
@@ -997,7 +1042,7 @@ This part owns the settings, store, server and windows, and handles every Window
 | | Calendar, Project review: "Today, 4:00 – 4:30 PM 📅" | |
 | | Mail, Your parcel arrives tomorrow 📦: "The driver will call before delivery." | |
 | Quiet time ends | While it was quiet: "3 notifications arrived. Click to see them." or "1 notification arrived. Click to see it." With 🌙 as its picture | At least 10 s |
-| Wrong code or old app, once, if the widget isn't empty | The title from 3.15: "Open the widget's menu and choose Pair a phone." or "Phone Notify there is older than this widget." | At least 10 s |
+| Wrong code or old app, once, if the widget isn't empty | The title from 3.15: "Open the widget's menu and choose Pair a phone." or "Install XNOTIX there. It replaces Phone Notify." | At least 10 s |
 
 **Timers**
 
@@ -1016,7 +1061,7 @@ This part owns the settings, store, server and windows, and handles every Window
 
 **Menu of the icon next to the clock**, and of the widget where there's no card: Hide or Show widget · Control center · Do not disturb ✓ · Keep on top ✓ · Lock position ✓ · Pair a phone · Quit.
 
-**Tooltip of that icon**: "Phone Notify", and on the second line the status. When Explorer restarts (the message `TaskbarCreated`), add the icon again.
+**Tooltip of that icon**: "XNOTIX", and on the second line the status. When Explorer restarts (the message `TaskbarCreated`), add the icon again.
 
 **Keys in the widget**: Tab and Shift+Tab. Enter or Space. Delete clears the focused card. The menu key opens its menu. Arrows scroll by 80, Page Up and Down by 500, Home and End all the way. Esc first takes back a question, then closes the stack.
 
@@ -1064,13 +1109,13 @@ cargo test
 cargo build --release
 ```
 
-The exe is `windows\target\x86_64-pc-windows-gnullvm\release\PhoneNotify.exe`. The original is 1.6 MB. If yours is much bigger, check the release settings in 2.4.
+The exe is `windows\target\x86_64-pc-windows-gnullvm\release\XNOTIX.exe`. The original is 1.6 MB. If yours is much bigger, check the release settings in 2.4.
 
 **Done when** every test under "Done when" passes and the checklist in 7.2 works with a pretend phone.
 
 ## 3.21 The setup program
 
-One file, `Phone-Notify-Setup.exe`, about 3.3 MB, with the widget and the phone app inside. It's a second program in the same project, and uses the widget's own drawing, glass, springs, spots and stage. So it looks the same and needs no installer tool.
+One file, `XNOTIX-Setup.exe`, about 3.3 MB, with the widget and the phone app inside. It's a second program in the same project, and uses the widget's own drawing, glass, springs, spots and stage. So it looks the same and needs no installer tool.
 
 Three more files, one job each:
 
@@ -1088,13 +1133,13 @@ Everything is for the current user only, so it needs no administrator rights, ex
 
 | What | Where |
 |---|---|
-| `PhoneNotify.exe` and `Phone Notify.apk` | `%LOCALAPPDATA%\Programs\Phone Notify`, or a folder the user picks. In a picked folder it makes its own `Phone Notify` folder, unless that's already its name. |
-| Shortcut "Phone Notify", with the description "Your phone's notifications on your desktop" | The user's Start menu, and the desktop if wanted |
+| `XNOTIX.exe` and `XNOTIX.apk` | `%LOCALAPPDATA%\Programs\XNOTIX`, or a folder the user picks. In a picked folder it makes its own `XNOTIX` folder, unless that's already its name. |
+| Shortcut "XNOTIX", with the description "Your phone's notifications on your desktop" | The user's Start menu, and the desktop if wanted |
 | Start with Windows, if wanted | The same entry the widget's own setting uses (3.6) |
-| Entry for Windows' list of installed apps | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\PhoneNotify`, with name, version, icon, publisher "Phone Notify", folder, size in KB, the two commands for removing (with and without a window), and no "Modify" or "Repair" |
+| Entry for Windows' list of installed apps | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\XNOTIX`, with name, version, icon, publisher "XNOTIX", folder, size in KB, the two commands for removing (with and without a window), and no "Modify" or "Repair" |
 | Two firewall rules, if wanted | See below |
 
-The settings stay in `%APPDATA%\Phone Notify`, so every update and reinstallation keeps the pairing.
+The settings stay in `%APPDATA%\XNOTIX`, so every update and reinstallation keeps the pairing. For somebody who has the old Phone Notify, the setup program does more, see 3.22.
 
 ### Installing, step by step
 
@@ -1106,9 +1151,9 @@ The settings stay in `%APPDATA%\Phone Notify`, so every update and reinstallatio
 
 ### The firewall
 
-Only an administrator can change it. So the program starts itself a second time with the verb `runas`, which makes Windows ask the user. That second copy only changes the rules and ends. It refuses any program that isn't called `PhoneNotify.exe`.
+Only an administrator can change it. So the program starts itself a second time with the verb `runas`, which makes Windows ask the user. That second copy only changes the rules and ends. It refuses any program that isn't called `XNOTIX.exe`.
 
-- Two rules called "Phone Notify", one for TCP and one for UDP: incoming, allowed, for this exe, only port 45871, only from `LocalSubnet`, for all kinds of networks (Windows calls most home networks "public"). Their description: "Lets your phone send its notifications to the Phone Notify widget."
+- Two rules called "XNOTIX", one for TCP and one for UDP: incoming, allowed, for this exe, only port 45871, only from `LocalSubnet`, for all kinds of networks (Windows calls most home networks "public"). Their description: "Lets your phone send its notifications to the XNOTIX widget."
 - First remove every rule for this exe. Windows makes **blocking** rules when somebody closes its own question about the network, and those always win over allowing ones.
 - Rules can only be removed by name, and the rules of another copy have the same name. So give each one a unique name first, then remove that.
 - Reading the rules needs no rights. If the exe is already allowed and not blocked, don't ask again and don't show that switch.
@@ -1142,41 +1187,43 @@ A card of glass in the middle of the screen, without a frame. It can be dragged 
 
 | Page | Title | Lines | Rows | Buttons |
 |---|---|---|---|---|
-| First time | Phone Notify | Your phone's notifications, / right on your desktop. | Start with Windows (on) · Shortcut on the desktop (off) · Let your phone connect (on): "Adds a rule to Windows Firewall for devices in your network. Windows will ask you to allow it." · Folder, with **Change** | Install |
-| Older version there | Update Phone Notify | From version … to …. / Your settings stay. | The same. The switches show how it is now. The folder can't change. | Update |
+| First time | XNOTIX | Your phone's notifications, / right on your desktop. | Start with Windows (on) · Shortcut on the desktop (off) · Let your phone connect (on): "Adds a rule to Windows Firewall for devices in your network. Windows will ask you to allow it." · Folder, with **Change** | Install |
+| Older version there | Update XNOTIX | From version … to …. / Your settings stay. | The same. The switches show how it is now. The folder can't change. | Update |
+| The old name there (3.22) | XNOTIX | Phone Notify has a new name. / Your settings move along. | The same. The switches show how the old one was set up. | Update |
 | Same version | Install again? | Version … is already installed. / Your settings stay. | The same | Install again |
 | Newer version there | Go back to …? | The newer version … is installed. / Your settings stay. | The same | Install older version |
 | Working | Installing… or Removing… | Closing the running widget · Copying files (or Removing files) · Updating the Start menu · Windows is asking for permission | Progress bar | None |
-| Finished | All set | Phone Notify is installed. / Two steps on your phone are left. | 1. Get the app on your phone: "Copy this file to your Android phone and open it there.", with **Show file** · 2. Scan the QR code: "In the app, tap Scan QR code and point your phone at the widget." | Open Phone Notify |
-| Finished, phone already paired | All set | Phone Notify is installed. / Your phone is still paired. | Phone app: "To update the app on your phone.", with **Show file** | Open Phone Notify |
+| Finished | All set | XNOTIX is installed. / Two steps on your phone are left. | 1. Get the app on your phone: "Copy this file to your Android phone and open it there.", with **Show file** · 2. Scan the QR code: "In the app, tap Scan QR code and point your phone at the widget." | Open XNOTIX |
+| Finished, the old name was there | All set | XNOTIX is installed. / Three steps on your phone are left. | The same two, and 3. Remove the old app: "Phone Notify on your phone isn't needed anymore." | Open XNOTIX |
+| Finished, phone already paired | All set | XNOTIX is installed. / Your phone is still paired. | Phone app: "To update the app on your phone.", with **Show file** | Open XNOTIX |
 | Firewall not changed | | | One more row on top with the warning icon `E7BA`. Your phone may not get through: "The firewall wasn't changed. If Windows asks about the network, choose Allow." | |
 | Failed | That didn't work | | What went wrong, in words that say what to do | Try again · Close |
-| Before removing | Remove Phone Notify? | This takes the widget off this PC. / The app on your phone stays. | Delete settings and pairing too (off): "Otherwise they're back if you install it again." | Remove · Cancel |
-| Removed | Removed | Phone Notify is off this PC. / You can delete the app on your phone too. | | Done |
+| Before removing | Remove XNOTIX? | This takes the widget off this PC. / The app on your phone stays. | Delete settings and pairing too (off): "Otherwise they're back if you install it again." | Remove · Cancel |
+| Removed | Removed | XNOTIX is off this PC. / You can delete the app on your phone too. | | Done |
 
-The first page also says the version and the needed space at the bottom, in size 12: "Version 0.8.0 · needs 2.5 MB". The dialog behind **Change** is called "Where should Phone Notify go?"
+The first page also says the version and the needed space at the bottom, in size 12: "Version 1.0.0 · needs 2.6 MB". The dialog behind **Change** is called "Where should XNOTIX go?"
 
 **What it says when something goes wrong**
 
 | When | Text |
 |---|---|
-| The widget doesn't end | Phone Notify is still running. Right-click its icon next to the clock, choose Quit, and then try again. |
+| The widget doesn't end | XNOTIX is still running. Right-click its icon next to the clock, choose Quit, and then try again. |
 | No right to write there, or a file is in use | Windows doesn't allow writing to {folder}. Choose another folder, or close what's using it. |
 | Drive full | There isn't enough room on this drive. Make some room, or choose another folder. |
 | Drive or folder gone | {folder} isn't there anymore. Choose another folder. |
 | Anything else while copying | Can't write to {folder}: {what Windows says} |
 | No Start menu entry | The widget is installed, but not its entry in the Start menu: {what Windows says} |
-| While removing, the exe can't be deleted | {exe} is still in use. Close Phone Notify and try again. |
+| While removing, the exe can't be deleted | {exe} is still in use. Close XNOTIX and try again. |
 
 - The work runs on its own thread, so the window keeps moving. The bar goes to 12%, 45%, 70% and 85% with the steps. The next page waits until it has arrived at 100%. Don't add pauses to make it look busier: the whole installation takes about 0.2 seconds.
 - **Show file** opens the folder with the phone app selected.
-- If the widget was running before an update and the window is closed without "Open Phone Notify", start the widget again, next to the clock.
+- If the widget was running before an update and the window is closed without "Open XNOTIX", start the widget again, next to the clock.
 - If somebody started the setup program as administrator, let Explorer start the widget. Otherwise the widget has those rights too.
 - Keys: Tab, Enter, Space, Esc. Enter presses the main button, but **not** "Remove".
 
 ### Removing
 
-1. A running program can't delete its own file. So the widget copies itself to the temporary folder as `phone-notify-uninstall-` and a number, starts that copy with the same options and ends.
+1. A running program can't delete its own file. So the widget copies itself to the temporary folder as `xnotix-uninstall-` and a number, starts that copy with the same options and ends.
 2. Ask, with the page above. Close the running widget.
 3. Remove the firewall rules. This has to come before the files, because the installed exe is what Windows asks about. If the user says no, go on. A rule for a program that's gone does nothing.
 4. Delete the two files, then the folder, but only if it's empty. Never delete a folder with everything in it: it may contain the user's own files.
@@ -1196,25 +1243,66 @@ The first page also says the version and the needed space at the bottom, in size
 
 ### Building it
 
-The widget has to be finished first, because it goes inside. A small script, `build.ps1`, does it in the right order: build the widget, copy it and the APK into a `payload` folder, build the setup program with the feature `setup`, copy it into `dist` and delete `payload`.
+The widget has to be finished first, because it goes inside. A small script, `build.ps1`, does it in the right order: check that Rust has all its libraries (2.1), build the widget, copy it and the APK into a `payload` folder, build the setup program with the feature `setup`, copy it into `dist` and delete `payload`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\build.ps1
 ```
 
-Both programs get the icon and the manifest from 3.1. The setup program's description is "Phone Notify Setup".
+Both programs get the icon and the manifest from 3.1. The setup program's description is "XNOTIX Setup".
 
 **Done when** the checklist in 7.5 works.
+
+## 3.22 Coming from the old name
+
+Until version 0.9 the project was called **Phone Notify**. Its folder, shortcuts, registry entries, firewall rules, settings folder, protocol and app id all had that name. Windows and Android see two different programs, so nothing moves along by itself. If you build it new, with nobody using the old one, leave this part out.
+
+One file, `old_name`, knows the old places and nothing else does. Everything there can be deleted in one go later.
+
+**On the PC**, the setup program does this when it finds the old one in the list of installed apps:
+
+1. Its first page says what's going on, and its switches start with what the old one had: start with Windows, and the shortcut on the desktop.
+2. The new one goes next to the old folder, so a folder somebody chose is respected.
+3. Close the old widget, the same way as a new one. Only its window has another title.
+4. Copy the settings file if there's none under the new name yet. Everything is kept, the pairing code too, except for one thing: it counts as never paired, so the widget shows the QR code for the new phone app.
+5. Install as usual, and ask for the firewall. The same question to Windows also takes the old rules away, so people are only asked once.
+6. As the last step, remove the old one: its two files, its folder if it's empty, the shortcuts and the start with Windows if they lead to it, its entry in the list, and its settings if the new ones are there. If its exe can't be deleted, leave its entry in the list, so it can still be removed by hand.
+
+Until that last step, the old one is complete. If copying the new files fails, it gets started again.
+
+A widget that's started without the setup program copies the settings too, but leaves the old program alone.
+
+**On the phone**, Android treats an app with another id as a new app. It can't read what the old one saved, and gets none of its permissions. So people install it, turn on its steps, scan the code and remove the old one. The setup program's last page says so. If the old app calls the new widget, its first line has the old protocol's name. The widget knows that line, and says that the phone needs the new app, instead of "wrong code".
+
+**Done when** the old setup program, run in a test folder, is replaced by the new one there, with the old settings, and nothing with the old name is left.
+
+## 3.23 A signature for Windows
+
+Windows warns about programs without a signature, and Smart App Control blocks them. A certificate costs money every year, but the **SignPath Foundation** signs open source programs for free. It asks for this, as of December 2026:
+
+| It asks for | In this project |
+|---|---|
+| An open source license, and nothing in it that isn't open source | MIT, and the libraries in the third-party notices |
+| A name that a web search finds | XNOTIX |
+| A released version, and a page that says what it does | The README and the releases |
+| The same product name and version in every signed file | From `Cargo.toml` and the build script (3.1) |
+| Built from the source by a machine, not on somebody's PC | GitHub Actions (5.10) |
+| A "Code signing policy" on the project's page, with who reviews and who approves | In the README |
+| A privacy policy, or the sentence that nothing is sent without being asked for | `PRIVACY.md`, and the sentence in the README |
+| Two-step sign-in for everybody on the team | A setting of each person's accounts |
+| Some sign that people know and use the project | Takes time |
+
+Only sign what comes from this source code. The widget sits inside the setup program, so the order matters: build the widget, sign it, put it into the setup program, then sign that.
 
 ---
 
 # Part 4. How the phone and the PC talk
 
-Both sides have to follow this exactly. The protocol's name is `phone-notify-v2`. The port is **45871**, TCP for the connection and UDP for finding each other. The phone always connects to the PC, never the other way round.
+Both sides have to follow this exactly. The protocol's name is `xnotix-v3`. The port is **45871**, TCP for the connection and UDP for finding each other. The phone always connects to the PC, never the other way round.
 
 ## 4.1 The key
 
-The key for AES-256-GCM is the SHA-256 of the text `phone-notify-v2:` followed by the pairing code. The code is 16 upper-case symbols without dashes. On screens it's shown as `ABCD-EFGH-JKLM-NPQR`.
+The key for AES-256-GCM is the SHA-256 of the text `xnotix-v3:` followed by the pairing code. The code is 16 upper-case symbols without dashes. On screens it's shown as `ABCD-EFGH-JKLM-NPQR`.
 
 ## 4.2 The greeting
 
@@ -1228,8 +1316,8 @@ Everything is text, one message per line, ended by a line feed.
 
 | Lines from | Label |
 |---|---|
-| The phone | `phone-notify-v2:phone:<session>:<number>` |
-| The PC | `phone-notify-v2:pc:<session>:<number>` |
+| The phone | `xnotix-v3:phone:<session>:<number>` |
+| The PC | `xnotix-v3:pc:<session>:<number>` |
 
 The number starts at 0 and counts up separately for each direction. So nothing can be recorded and replayed, reordered or sent back.
 
@@ -1282,16 +1370,16 @@ All are JSON with a `type`. Both sides ignore types and fields they don't know, 
 
 Single UDP packets on the same port, all plain text.
 
-- **The phone searches** when the saved address doesn't answer. It sends `phone-notify-v2 FIND <random>` to everyone on the network, up to 3 times, 0.6 seconds apart. The random part is 16 bytes as base64.
-- **The PC answers** `phone-notify-v2 HERE <the same random text> <sealed port>`. The phone takes the sender's address, connects there and saves it.
+- **The phone searches** when the saved address doesn't answer. It sends `xnotix-v3 FIND <random>` to everyone on the network, up to 3 times, 0.6 seconds apart. The random part is 16 bytes as base64.
+- **The PC answers** `xnotix-v3 HERE <the same random text> <sealed port>`. The phone takes the sender's address, connects there and saves it.
 - **The PC also calls the phone by itself**, with the word `knock` in place of the random text. It does this 1.5 seconds after it starts, 4 seconds after waking up, and every 30 seconds while it waits, at the address where the phone was last. A sleeping phone then connects at once.
-- The port is sealed with the pairing key and the label `phone-notify-v2:here:<random text or knock>`. So another device can't pretend to be the PC.
+- The port is sealed with the pairing key and the label `xnotix-v3:here:<random text or knock>`. So another device can't pretend to be the PC.
 - The PC ignores every packet that isn't a proper question.
 
 ## 4.5 The QR code
 
 ```
-phonenotify://pair?pc=192.168.1.20&code=ABCDEFGHJKLMNPQR
+xnotix://pair?pc=192.168.1.20&code=ABCDEFGHJKLMNPQR
 ```
 
 The port is added to the address only if it isn't 45871, with `%3A` for the colon.
@@ -1317,9 +1405,9 @@ One Kotlin file for each job. Build them in this order:
 
 | Setting | Value |
 |---|---|
-| Package, name | `app.phonenotify`, "Phone Notify" |
+| Package, name | `app.xnotix`, "XNOTIX" |
 | Android versions | API 29 to 36 |
-| Version | Name 0.6, code 6. **Raise the code for every version you hand out.** |
+| Version | Name 1.0.0, code 10. **Raise the code for every version you hand out.** |
 | Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera. None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
 | Companion devices | `android.software.companion_device_setup`, not required. Declares what the step for one-time codes uses. |
@@ -1328,7 +1416,7 @@ One Kotlin file for each job. Build them in this order:
 | Main page | Can be opened by the launcher. It gets smaller when the keyboard opens. |
 | Scanner | Only for the app itself |
 | Notification service | Needs `BIND_NOTIFICATION_LISTENER_SERVICE`, so only Android can use it |
-| Accessibility service | Needs `BIND_ACCESSIBILITY_SERVICE`. Named "Phone Notify: stay connected". |
+| Accessibility service | Needs `BIND_ACCESSIBILITY_SERVICE`. Named "XNOTIX: stay connected". |
 
 **Theme**: Android's own light and dark theme, without a title bar. The bars at the top and bottom are see-through, with dark symbols in light mode.
 
@@ -1361,9 +1449,9 @@ One Kotlin file for each job. Build them in this order:
 | No Wi-Fi | Two arcs, 12 and 7 in radius, with a dot at (12, 18), crossed by a line from (4, 4) to (20, 20). The arcs stop where the line crosses. |
 | Scan | The four corners of a 16 × 16 square, each 4.5 long with a radius of 2. Inside, three 2 × 2 squares and, at the bottom right, a short slanted line. |
 
-**The bell of the launcher icon** is filled, on Android's 108 × 108 grid. The dome starts at (54, 33) and is 31 wide. Its sides go down to 60, then out to 40 wide at 66.5, and end flat at 69. The clapper below is a half circle of radius 5.5 around (54, 72). The background is the gradient from 1.4, from top to bottom. The same bell is also the single-color icon of newer Android versions.
+**The launcher icon** has two layers, on Android's 108 × 108 grid. In front is the X with its dot from 1.4, 0.128 times as large, with its middle at (52.5, 55.5), so every launcher's shape leaves it complete. Behind is the gradient of the square, without corners, because the launcher cuts them. The front layer is also the single-color icon of newer Android versions. The single parts are still told apart there, because the back card is half see-through.
 
-**The widget's `app.ico`** is the same bell, 4.25 times as large on 256 pixels and centered. It fills 66% of the width and 74% of the height. The square's corners are a quarter of its size. Draw it once for each size instead of shrinking one picture, so the small ones stay sharp.
+The bell from the table is only used on the app's page.
 
 ## 5.2 Reading notifications
 
@@ -1393,7 +1481,7 @@ The phone's side of Part 4.
 - Three kinds of failure: not on Wi-Fi, wrong code, and everything else. The page shows each differently.
 - A separate thread listens for calls from the PC on UDP port 45871 the whole time.
 - The pairing (address and code) is saved in the app's private storage. Codes are accepted with or without dashes, in upper or lower case.
-- A QR link counts only if it starts with `phonenotify://pair` and has an address and a code of 16 symbols.
+- A QR link counts only if it starts with `xnotix://pair` and has an address and a code of 16 symbols.
 
 **Done when** the app connects to the widget, a wrong code says so, and it finds the PC by itself after you type a wrong address with the right code.
 
@@ -1427,7 +1515,7 @@ It does nothing. Android doesn't stop an app whose accessibility service is on, 
 - It asks for no events and has `canRetrieveWindowContent` set to false, so it can't read the screen. **Keep it that way, and keep the description honest.**
 - When it starts and whenever the screen turns on, it makes sure the notification service is running.
 - Its summary is "Keeps the connection to your PC open".
-- Its description is: "Android doesn't stop an app while its accessibility service is on, so your notifications keep reaching your PC." and, as a second paragraph, "Phone Notify does nothing else with this. It can't read your screen, see what you type or tap for you."
+- Its description is: "Android doesn't stop an app while its accessibility service is on, so your notifications keep reaching your PC." and, as a second paragraph, "XNOTIX does nothing else with this. It can't read your screen, see what you type or tap for you."
 
 Google Play has strict rules for accessibility services, so this app is meant to be installed directly.
 
@@ -1437,7 +1525,7 @@ One scrolling page, at most 560 dp wide, with 16 dp at the sides. Everything is 
 
 **From top to bottom**
 
-1. "Phone Notify", 32 sp bold, 20 from the top.
+1. "XNOTIX", 32 sp bold, 20 from the top.
 2. **The status card**, 16 below, with 20 free inside at the sides, 6 at the top and 22 at the bottom. A 76 dp colored disc with a white icon, 19 inside, in a space 136 high. A title of 22 sp bold and 4 below it a line of 15 sp, both centered. 16 below that "Try now", while it's paired but not connected. It tries at once and says "Trying…" for 3 seconds.
 3. **Setup**, 26 below. Three rows, on Android 15 and newer four, at least 70 high, 16 free inside at the sides and 12 at the top and bottom, with a 32 dp badge (corners 9, icon 6 inside), a title of 16 sp, a note of 13 sp, and on the right "Turn on" or a green check mark of 24. The texts start 14 after the badge. Between the rows are lines that start at 62.
 4. A note about restricted settings, until the first two steps are done: "Does Android say that a setting is restricted? Open the app's info, tap the three dots at the top and choose Allow restricted settings. Then try again." With the text button "Open app info".
@@ -1481,11 +1569,11 @@ A few phones leave out single settings pages. Then open Settings itself.
 
 **Our own explanation** comes first, because Android's warning is the same for every accessibility service and sounds alarming. Title "Stay connected", buttons "Continue" and "Not now", and this text:
 
-> Android doesn't stop an app while its accessibility service is on. Phone Notify uses it only for that.
+> Android doesn't stop an app while its accessibility service is on. XNOTIX uses it only for that.
 >
 > Android will warn that the service can control your phone. This one can't read your screen, see what you type or tap for you.
 >
-> On the next screen, open "Phone Notify: stay connected" and turn it on. Samsung phones list it under Installed apps.
+> On the next screen, open "XNOTIX: stay connected" and turn it on. Samsung phones list it under Installed apps.
 
 **One-time codes** need a step of their own. Since Android 15, a message with a code reaches apps that read notifications only as "Sensitive notification content hidden". Android makes an exception for apps that the user has linked with a companion device, such as a watch.
 
@@ -1498,17 +1586,17 @@ A few phones leave out single settings pages. Then open Settings itself.
 
 > Android hides messages with one-time codes from other apps, because a code can let somebody sign in as you.
 >
-> Phone Notify sends them only to your own PC, and encrypted. But anyone who can see your PC's screen can see them too.
+> XNOTIX sends them only to your own PC, and encrypted. But anyone who can see your PC's screen can see them too.
 >
 > Android allows this for apps that are linked with a device. It doesn't offer PCs there, so choose your own Wi-Fi on the next screen. Nothing about your Wi-Fi changes.
 
-Title "Show one-time codes", buttons "Continue" and "Not now". Once it's on, tapping the step says: "Messages with one-time codes show on your PC. If you turn this off, Android hides their text from Phone Notify again." with "Keep it on" and "Turn off", which removes the link. If Android refuses to ask at all: "That didn't work", "Android couldn't link the app. Check that Wi-Fi is on, then try again."
+Title "Show one-time codes", buttons "Continue" and "Not now". Once it's on, tapping the step says: "Messages with one-time codes show on your PC. If you turn this off, Android hides their text from XNOTIX again." with "Keep it on" and "Turn off", which removes the link. If Android refuses to ask at all: "That didn't work", "Android couldn't link the app. Check that Wi-Fi is on, then try again."
 
 **The PC card**
 
 | When | It says |
 |---|---|
-| No PC yet | No PC yet. On your PC, right-click the Phone Notify icon next to the clock and choose Pair a phone. |
+| No PC yet | No PC yet. On your PC, right-click the XNOTIX icon next to the clock and choose Pair a phone. |
 | Fields | "PC address" (Such as 192.168.1.20), "Pairing code" (16 letters and numbers), button "Save and connect" |
 | While testing | Connecting… |
 | Paired | Paired. Your notifications now show on your PC. |
@@ -1517,8 +1605,8 @@ Title "Show one-time codes", buttons "Continue" and "Not now". Once it's on, tap
 | Code too short or long | The pairing code has 16 letters and numbers. Check it and try again. |
 | Not on Wi-Fi | Connect your phone to Wi-Fi, then try again. |
 | Wrong code | The PC refused the pairing code. Check it and try again. |
-| Not reachable | Couldn't reach the PC. Check the address, that both are on the same network, and that Windows Firewall allows Phone Notify. |
-| Camera not allowed | To scan, allow the camera for Phone Notify in its app info. You can also enter the code by hand. |
+| Not reachable | Couldn't reach the PC. Check the address, that both are on the same network, and that Windows Firewall allows XNOTIX. |
+| Camera not allowed | To scan, allow the camera for XNOTIX in its app info. You can also enter the code by hand. |
 
 After scanning or saving, the app tests the pairing with a short connection (`hello` with `test`), so the answer comes at once. Then it connects for real.
 
@@ -1550,9 +1638,22 @@ Write a small PowerShell script that calls the Android tools directly. It needs 
 | 8 | `keytool`, only the first time | Makes a signing key |
 | 9 | `apksigner` | Signs it |
 
-Java comes with Android Studio (`jbr`). `aapt2`, `d8`, `zipalign` and `apksigner` are in the SDK's build tools. Stop at the first step that fails. The script looks for Android Studio and the SDK in the usual places and in `ANDROID_HOME`, and takes other ones as options. It puts the finished `Phone-Notify.apk` into `dist`.
+Java comes with Android Studio (`jbr`). `aapt2`, `d8`, `zipalign` and `apksigner` are in the SDK's build tools. Stop at the first step that fails. The script looks for Android Studio and the SDK in the usual places and in `ANDROID_HOME`, and takes other ones as options. A PC without Android Studio can give it a Java and a Kotlin compiler instead, with `-Java` and `-Kotlin`. It puts the finished `XNOTIX.apk` into `dist`.
 
 **Keep the signing key.** Android only installs an update that's signed with the same key. With a new key, users have to uninstall the old app first, and lose the pairing. Without a key of your own, the script makes a test key, `android\debug.keystore`. For an app that you give to others, use your own one with `-Keystore` and keep it outside the project: whoever has it can make updates in your name.
+
+## 5.10 Building on GitHub
+
+A workflow builds everything on a clean Windows machine at GitHub, for every change and every pull request. So people can see that the programs come from this source code, and a forgotten file shows at once. It takes these steps:
+
+1. Get the source code.
+2. Get the Kotlin compiler 2.3.10 from its own release page, and stop if its SHA-256 isn't the known one. Java 21, the Android SDK and Rust's installer are already on GitHub's machine.
+3. Build the phone app (5.9).
+4. Switch Rust to the host from 2.1, and build the widget and the setup program (3.21).
+5. Run the widget's tests.
+6. Keep both files for 14 days, so anybody can look at them.
+
+The workflow may only read the project. It uses GitHub's own actions and no others. There's no signing key on GitHub: the phone app from there has a test key, so it's for trying out and not for giving to others.
 
 ---
 
@@ -1562,9 +1663,9 @@ Java comes with Android Studio (`jbr`). `aapt2`, `d8`, `zipalign` and `apksigner
 
 **With the setup program** (3.21):
 
-1. Start `Phone-Notify-Setup.exe`. On another PC, Windows may say it doesn't know the program, because it isn't signed (Part 9): choose **More info**, then **Run anyway**.
+1. Start `XNOTIX-Setup.exe`. On another PC, Windows may say it doesn't know the program, because it isn't signed (Part 9): choose **More info**, then **Run anyway**.
 2. Click **Install**. Windows asks once for permission, for the firewall.
-3. Click **Open Phone Notify**.
+3. Click **Open XNOTIX**.
 
 To update, start the newer setup program. To remove it, use Windows' own list: Settings, Apps, Installed apps.
 
@@ -1579,7 +1680,7 @@ To update, start the newer setup program. To remove it, use Windows' own list: S
 ## 6.2 On the phone
 
 1. Copy the APK to the phone and open it. Allow installing from that source if Android asks.
-2. Open Phone Notify, tap **Scan QR code** and point it at the widget.
+2. Open XNOTIX, tap **Scan QR code** and point it at the widget.
 3. Turn on the setup steps. **Show one-time codes** is there on Android 15 and newer, and is up to you.
 4. If Android says a setting is **restricted** (Android 13 and newer, for apps that aren't from a store): open the app's info, tap the three dots at the top, choose **Allow restricted settings**, and try again.
 5. On Samsung, Xiaomi, Oppo and similar phones, also allow it to run in the background in their own battery settings.
@@ -1620,7 +1721,7 @@ It answers every `dismiss` with `removed`, and can be told not to, to try out a 
 Set-Content code.txt ABCDEFGHJKLMNPQR -NoNewline
 ```
 ```powershell
-$test = Start-Process windows\target\x86_64-pc-windows-gnullvm\release\PhoneNotify.exe "--local --port 45999 --data test-data --import-code code.txt" -PassThru
+$test = Start-Process windows\target\x86_64-pc-windows-gnullvm\release\XNOTIX.exe "--local --port 45999 --data test-data --import-code code.txt" -PassThru
 ```
 
 Stop it by its process id, or with Quit in the menu of its own icon next to the clock:
@@ -1662,7 +1763,10 @@ Check everything in light and in dark.
 - [ ] A code message has a "Copy 123456" button. It copies and says "Copied", in a pop-up, in a closed stack and in an open one.
 - [ ] Another program holds the clipboard: for a moment, the button still copies. For longer, it says "Try again", and works once the clipboard is free.
 - [ ] Give the phone a name: the status, the empty widget and the tooltip next to the clock use it, also after a restart and after "Reset all settings". Empty the field: the phone's own name is back. Connect another phone: it has its own name.
-- [ ] All 11 control center pages open, and each change shows at once.
+- [ ] Put the pop-ups in all nine places, with other distances and another width: the stack doesn't move by a pixel. Then the same with the stack: the pop-up doesn't move.
+- [ ] Stack in the bottom row: it opens upwards, and its lowest card stays where it is. In the middle row it stays centered. With more cards than fit, it scrolls.
+- [ ] Drag the stack from the bottom row: it stays under the pointer, and is there again after a restart.
+- [ ] All 12 control center pages open, and each change shows at once.
 - [ ] Everything works with the keyboard alone.
 - [ ] Windows' animation effects off: nothing moves, everything still works.
 - [ ] Quit: the process is gone at once and there's no error in Windows' event log.
@@ -1711,7 +1815,8 @@ Use `--test [folder]`, so it never touches a real installation. Test the rest of
 
 - [ ] Install, open, install again over the running widget, remove. In light and in dark.
 - [ ] Everything from the table "What it installs" is there, and the copied files are the same as the built ones.
-- [ ] Version 0.6.1 is running: it saves, ends and is replaced. Its settings are still there.
+- [ ] An older version is running: it saves, ends and is replaced. Its settings are still there.
+- [ ] The old Phone Notify is installed (3.22): it's gone afterwards, with its shortcuts and entries, and its settings are in the new folder.
 - [ ] Close the window after an update without opening the widget: it runs again by itself.
 - [ ] Another program holds on to one of the files: the window says so, no `.new` files are left, the old widget runs again, and "Try again" works once the file is free.
 - [ ] A folder with spaces, `&`, `%` and letters of another script in its name.
@@ -1770,17 +1875,21 @@ Each of these really happened while building it, or was found while testing.
 23. **"Delete when it ends" doesn't work for a running program.** The uninstaller's copy stayed in the temporary folder. A hidden command line that waits for the end works.
 24. **Tests that click by position** missed buttons twice, because the card is centered and every page has its own height. Look at a picture of the page first, or press the buttons by name.
 
+25. **A new name is more than a search and replace.** The program and the phone app had different file names before and the same one afterwards, only with another ending. Both were then written to the same temporary file. The test that installs into an empty folder found it.
+
+26. **The published project couldn't be built by anybody else.** One part of Rust had been added by hand long before, so it always worked on the PC where it was written, and nowhere else. Build once on a clean machine, or with a copy of the tools that has nothing extra.
+
 **Copying**
 
-25. **A button without an answer looks broken.** The code was copied, but nothing on the card said so. And when another program was using the clipboard, nothing was copied and nothing said that either.
-26. **Tests of the clipboard** overwrite what the user has copied. Run them in a window station of their own, which has its own clipboard.
+27. **A button without an answer looks broken.** The code was copied, but nothing on the card said so. And when another program was using the clipboard, nothing was copied and nothing said that either.
+28. **Tests of the clipboard** overwrite what the user has copied. Run them in a window station of their own, which has its own clipboard.
 
 ---
 
 # Part 9. What isn't built yet
 
 - Answering messages from the PC.
-- A signed setup program. Without a certificate (they cost money every year), Windows warns on other PCs before it starts.
+- A signed setup program. Until then, Windows warns on other PCs before it starts. What's needed for a free signature is in 3.23.
 - Updates that arrive by themselves. For now, people start the newer setup program.
 - Tests of the step for one-time codes on real phones of different makers.
 - Tests with several screens, high contrast, a real touchpad, a real screen reader and Windows 10.

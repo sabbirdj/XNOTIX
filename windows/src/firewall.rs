@@ -1,6 +1,7 @@
 //! Lets the phone through Windows Firewall. Only an administrator can change it, so a second copy of
 //! the program does just that, after Windows has asked the user.
 
+use crate::old_name::OldPlaces;
 use crate::phone::DEFAULT_PORT;
 use crate::win::wide;
 use std::path::Path;
@@ -70,8 +71,8 @@ pub fn is_allowed(exe: &Path) -> bool {
 fn new_rule(exe: &Path, protocol: NET_FW_IP_PROTOCOL) -> Result<INetFwRule> {
     unsafe {
         let rule: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER)?;
-        rule.SetName(&BSTR::from("Phone Notify"))?;
-        rule.SetDescription(&BSTR::from("Lets your phone send its notifications to the Phone Notify widget."))?;
+        rule.SetName(&BSTR::from("XNOTIX"))?;
+        rule.SetDescription(&BSTR::from("Lets your phone send its notifications to the XNOTIX widget."))?;
         rule.SetApplicationName(&BSTR::from(exe.to_string_lossy().as_ref()))?;
         rule.SetProtocol(protocol.0)?;
         rule.SetLocalPorts(&BSTR::from(DEFAULT_PORT.to_string()))?;
@@ -89,9 +90,14 @@ fn new_rule(exe: &Path, protocol: NET_FW_IP_PROTOCOL) -> Result<INetFwRule> {
 fn change(exe: &Path, allow: bool) -> Result<()> {
     unsafe {
         let all = policy()?.Rules()?;
-        for (index, rule) in rules_for(&all, exe)?.iter().enumerate() {
+        let mut unneeded = rules_for(&all, exe)?;
+        // The widget had another name once. Its rules go when the new one comes.
+        if let Some(old) = OldPlaces::new(None).exe().filter(|_| allow) {
+            unneeded.extend(rules_for(&all, &old)?);
+        }
+        for (index, rule) in unneeded.iter().enumerate() {
             // Rules can only be removed by name, and other programs' rules may have the same one.
-            let name = BSTR::from(format!("Phone Notify, to remove {} {index}", GetCurrentProcessId()));
+            let name = BSTR::from(format!("XNOTIX, to remove {} {index}", GetCurrentProcessId()));
             rule.SetName(&name)?;
             all.Remove(&name)?;
         }
@@ -147,7 +153,7 @@ mod tests {
     /// Reading works without administrator rights. Nothing is changed here.
     #[test]
     fn reads_rules_and_fills_one_in() {
-        let nobody = Path::new(r"C:\Nobody\PhoneNotify.exe");
+        let nobody = Path::new(r"C:\Nobody\XNOTIX.exe");
         assert!(!is_allowed(nobody) && !has_rules(nobody));
         let all = unsafe { policy().unwrap().Rules() }.unwrap();
         assert!(unsafe { all.Count() }.unwrap() > 10);

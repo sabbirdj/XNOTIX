@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.os.Handler
 import android.os.Looper

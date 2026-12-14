@@ -2,11 +2,12 @@
 
 use crate::gfx::Picture;
 use crate::policy::Clock;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Media::Audio::*;
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Memory::*;
@@ -17,7 +18,7 @@ use windows::Win32::System::Time::*;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, PCSTR, PCWSTR, w};
+use windows::core::{BOOL, GUID, PCSTR, PCWSTR, w};
 
 pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
@@ -27,16 +28,25 @@ fn from_wide(text: &[u16]) -> String {
     String::from_utf16_lossy(&text[..text.iter().position(|c| *c == 0).unwrap_or(text.len())])
 }
 
+pub fn known_folder(id: &GUID) -> PathBuf {
+    unsafe {
+        let Ok(path) = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None) else { return PathBuf::new() };
+        let text = path.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(path.0 as *const _));
+        PathBuf::from(text)
+    }
+}
+
 // The running widget
 
-pub const CLASS: PCWSTR = w!("PhoneNotify");
+pub const CLASS: PCWSTR = w!("XNOTIX");
 
 /// Asks the running widget to save and quit. It answers 1.
 pub const WM_LEAVE: u32 = WM_APP + 4;
 
 /// The title of the widget's hidden window, which finds it for other programs. Each port has its own widget.
 pub fn title(port: u16) -> Vec<u16> {
-    wide(&format!("PhoneNotify-{port}"))
+    wide(&format!("XNOTIX-{port}"))
 }
 
 // Registry
@@ -174,6 +184,10 @@ pub fn scale_of(screen: &Screen) -> f32 {
     let (mut x, mut y) = (96, 96);
     let _ = unsafe { GetDpiForMonitor(HMONITOR(screen.handle as *mut _), MDT_EFFECTIVE_DPI, &mut x, &mut y) };
     x as f32 / 96.0
+}
+
+pub fn overlap(a: &RECT, b: &RECT) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
 pub fn pointer() -> POINT {

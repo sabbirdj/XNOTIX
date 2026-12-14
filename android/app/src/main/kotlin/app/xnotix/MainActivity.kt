@@ -1,4 +1,4 @@
-package app.phonenotify
+package app.xnotix
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -56,7 +56,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         page = column().apply {
-            add(label("Phone Notify", 32f, isBold = true).apply {
+            add(label("XNOTIX", 32f, isBold = true).apply {
                 setPadding(dp(4), 0, 0, 0)
                 isAccessibilityHeading = true
             }, top = 20)
@@ -256,7 +256,7 @@ class MainActivity : Activity() {
         restricted.visibility = if (hasAccess && staysConnected) View.GONE else View.VISIBLE
 
         pcName.text = LinkStatus.pcName.ifEmpty { if (pairing == null) "No PC yet" else "Your PC" }
-        pcAddress.text = pairing?.address ?: "On your PC, right-click the Phone Notify icon next to the clock and choose Pair a phone."
+        pcAddress.text = pairing?.address ?: "On your PC, right-click the XNOTIX icon next to the clock and choose Pair a phone."
 
         val isConnected = pairing != null && hasAccess && state == LinkStatus.State.CONNECTED
         when {
@@ -321,7 +321,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Stay connected")
             .setMessage(
-                "Android doesn't stop an app while its accessibility service is on. Phone Notify uses it only for that.\n\n" +
+                "Android doesn't stop an app while its accessibility service is on. XNOTIX uses it only for that.\n\n" +
                     "Android will warn that the service can control your phone. This one can't read your screen, " +
                     "see what you type or tap for you.\n\n" +
                     "On the next screen, open \"${getString(R.string.stay_connected)}\" and turn it on. " +
@@ -335,7 +335,7 @@ class MainActivity : Activity() {
     private fun askForCodes() {
         val dialog = AlertDialog.Builder(this).setTitle("Show one-time codes")
         if (CodeAccess.isOn(this)) {
-            dialog.setMessage("Messages with one-time codes show on your PC. If you turn this off, Android hides their text from Phone Notify again.")
+            dialog.setMessage("Messages with one-time codes show on your PC. If you turn this off, Android hides their text from XNOTIX again.")
                 .setPositiveButton("Keep it on", null)
                 .setNegativeButton("Turn off") { _, _ ->
                     CodeAccess.turnOff(this)
@@ -344,7 +344,7 @@ class MainActivity : Activity() {
         } else {
             dialog.setMessage(
                 "Android hides messages with one-time codes from other apps, because a code can let somebody sign in as you.\n\n" +
-                    "Phone Notify sends them only to your own PC, and encrypted. But anyone who can see your PC's screen can see them too.\n\n" +
+                    "XNOTIX sends them only to your own PC, and encrypted. But anyone who can see your PC's screen can see them too.\n\n" +
                     "Android allows this for apps that are linked with a device. It doesn't offer PCs there, so choose your own " +
                     "Wi-Fi on the next screen. Nothing about your Wi-Fi changes.",
             )
@@ -378,7 +378,7 @@ class MainActivity : Activity() {
         if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             scan()
         } else {
-            say("To scan, allow the camera for Phone Notify in its app info. You can also enter the code by hand.")
+            say("To scan, allow the camera for XNOTIX in its app info. You can also enter the code by hand.")
         }
     }
 
@@ -423,7 +423,7 @@ class MainActivity : Activity() {
                 "The PC refused the pairing code. Check it and try again."
             } catch (e: IOException) {
                 "Couldn't reach the PC. Check the address, that both are on the same network, and that " +
-                    "Windows Firewall allows Phone Notify."
+                    "Windows Firewall allows XNOTIX."
             }
             runOnUiThread {
                 say(message)

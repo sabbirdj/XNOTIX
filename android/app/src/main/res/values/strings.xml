@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stay_connected">Phone Notify: stay connected</string>
+    <string name="stay_connected">XNOTIX: stay connected</string>
     <string name="stay_connected_summary">Keeps the connection to your PC open</string>
-    <string name="stay_connected_description">Android doesn\'t stop an app while its accessibility service is on, so your notifications keep reaching your PC.\n\nPhone Notify does nothing else with this. It can\'t read your screen, see what you type or tap for you.</string>
+    <string name="stay_connected_description">Android doesn\'t stop an app while its accessibility service is on, so your notifications keep reaching your PC.\n\nXNOTIX does nothing else with this. It can\'t read your screen, see what you type or tap for you.</string>
 </resources>
