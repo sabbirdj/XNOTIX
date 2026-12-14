@@ -67,7 +67,7 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 > [!NOTE]
 > Windows may say "Windows protected your PC", because the setup program doesn't have a Windows signature yet. Choose **More info**, then **Run anyway**. If **Smart App Control** is on, Windows may block the program completely. In both cases you can also [build it yourself](#build-it-yourself).
 
-<img src="docs/images/installer.png" alt="The setup program: the first page with its choices, and the last page with the two steps on the phone.">
+<img src="docs/images/installer.png" alt="The setup program: the first page with its choices, the question about updates, and the last page with the two steps on the phone.">
 
 ### 2. On the phone
 
@@ -147,7 +147,7 @@ Open the stack and click the gear, or right-click the icon next to the clock. Ev
 | **Widget and system** | When things become a stack, start with Windows, a key that shows the widget, reset |
 | **Updates** | See what's new and install it, look for updates now or once a day |
 
-<img src="docs/images/control-center-pages.png" alt="The pages Animation, Pop-ups, Quiet time and Apps.">
+<img src="docs/images/control-center-pages.png" alt="The pages Pop-ups, Updates, Quiet time and Apps.">
 
 ## Privacy and security
 
