@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.xnotix"
-    android:versionCode="11"
-    android:versionName="1.1.0">
+    android:versionCode="16"
+    android:versionName="1.2.4">
 
     <uses-sdk
         android:minSdkVersion="29"
@@ -19,6 +19,11 @@
     <!-- For new versions of this app, and only if the user wants them. See Updates.kt. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only for Decline on the PC, and only if the user allows it. See Calls.kt. -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- Only to end the vibration of a call that the PC silences. See Silencer.kt. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Only for scanning the pairing code. Typing it works too, so a camera isn't required. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

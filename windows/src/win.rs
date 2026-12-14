@@ -301,9 +301,30 @@ pub fn sounds() -> Vec<String> {
     names
 }
 
+/// The long ones, for calls.
+pub fn ringtones() -> Vec<String> {
+    let files = std::fs::read_dir(media_folder()).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().into_owned());
+    let mut names: Vec<String> = files.filter(|n| n.to_lowercase().ends_with(".wav") && (n.starts_with("Alarm") || n.starts_with("Ring"))).collect();
+    names.sort_by_key(|n| (!n.starts_with("Ring"), n.clone()));
+    names
+}
+
 pub fn play(file: &str) {
+    play_sound(file, SND_FLAGS(0));
+}
+
+/// Plays a ringtone again and again, until `stop_sound`.
+pub fn ring(file: &str) {
+    play_sound(file, SND_LOOP);
+}
+
+fn play_sound(file: &str, how: SND_FLAGS) {
     let path = wide(&media_folder().join(file).to_string_lossy());
-    let _ = unsafe { PlaySoundW(PCWSTR(path.as_ptr()), None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM) };
+    let _ = unsafe { PlaySoundW(PCWSTR(path.as_ptr()), None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM | how) };
+}
+
+pub fn stop_sound() {
+    let _ = unsafe { PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0)) };
 }
 
 // Clipboard and menus

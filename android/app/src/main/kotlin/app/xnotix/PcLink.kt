@@ -252,9 +252,13 @@ class PcLink(private val service: PhoneNotificationService) {
     }
 
     private fun handle(message: JSONObject) {
-        if (message.optString("type") != "dismiss") return
-        val keys = message.optJSONArray("keys") ?: return
-        for (i in 0 until keys.length()) service.cancelNotification(keys.getString(i))
+        when (message.optString("type")) {
+            "dismiss" -> {
+                val keys = message.optJSONArray("keys") ?: return
+                for (i in 0 until keys.length()) service.cancelNotification(keys.getString(i))
+            }
+            "call" -> service.answerCall(message.optString("key"), message.optString("action"))
+        }
     }
 
     /** Wakes the phone for the next check, which also moves the alarm on. */

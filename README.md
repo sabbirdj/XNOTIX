@@ -33,7 +33,8 @@ XNOTIX has two parts: a small widget for Windows and an app for Android. They ta
 - **Swipe left or right to clear** a notification on the PC and on the phone.
 - Shows each chat message as its own card, with the group's name and the sender.
 - Adds a **Copy** button to messages with a one-time code. Newer phones need [one more step](#2-on-the-phone) for that.
-- Keeps music, downloads and calls apart, under **Ongoing**.
+- Shows **who's calling** while your phone rings, with buttons to **decline** the call or to **silence** the phone. To talk, you still pick up the phone.
+- Keeps music, downloads and calls you're in apart, under **Ongoing**.
 - Stands in one of nine places, or wherever you drag it. The pop-ups have their own place, so moving one never moves the other.
 
 **As pop-ups**
@@ -81,6 +82,7 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 | **Stay connected** | An accessibility service that does nothing else. Android doesn't stop an app while one is on. |
 | **Run while the phone sleeps** | Takes away the battery limit, so notifications arrive with the screen off. |
 | **Show one-time codes** | Only if you want it, and only on Android 15 and newer, which hide messages with codes from other apps. Android asks you to link the app with a device. It doesn't offer PCs there, so choose your own Wi-Fi. |
+| **Decline calls** | Only if the button **Decline** is missing on your PC while your phone rings, or doesn't work. Many phones don't need this. |
 | **Look for updates** | Only if you want it. The app asks the project's website once a day whether there's a new version. |
 
 <img src="docs/images/phone-app.png" alt="The phone app: not paired yet, connected, and connected in dark mode.">
@@ -190,6 +192,8 @@ Found a program that's signed in this project's name but doesn't belong to it, o
 | It stopped after **Force stop** | Android turns the accessibility service off then. Turn **Stay connected** on again. |
 | No pop-ups | Is Do not disturb on, or a full-screen app open? |
 | An update says **That didn't work** | Try again later, or download the newest version from the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest). Your settings stay. |
+| A call has no **Decline** button, or it says **Try again** | Turn on **Decline calls** in the phone app. |
+| A call comes as a normal notification, without any buttons | The app on the phone is older than 1.2.4. Install the newest one there too. |
 | **Sensitive notification content hidden** | Android hides a one-time code. Turn on **Show one-time codes** in the phone app. |
 
 ## How it works
@@ -276,7 +280,7 @@ Set-Content code.txt ABCDEFGHJKLMNPQR -NoNewline
 node ..\tools\demo-phone.js ABCDEFGHJKLMNPQR
 ```
 
-This copy has its own port and settings, so it doesn't touch an installed widget. Type `new` for another notification, `code` for a one-time code and `quit` to end it. To end the widget, right-click its icon next to the clock and choose **Quit**.
+This copy has its own port and settings, so it doesn't touch an installed widget. Type `new` for another notification, `code` for a one-time code, `call` for a phone call and `quit` to end it. To end the widget, right-click its icon next to the clock and choose **Quit**.
 
 ## What's in here
 

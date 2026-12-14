@@ -1,13 +1,13 @@
 //! Connects the parts: the phone, the widget, the pop-ups and the control center.
 
-use crate::card::CardView;
+use crate::card::{Asked, CallView, CardView};
 use crate::control::{self, Act, Control, Facts, HistoryEntry, Kind, PAGES, Page, Value};
 use crate::glass::{Look, Wallpaper};
 use crate::install::{Places, VERSION, is_newer};
 use crate::list::{Key, Section};
 use crate::old_name::OldPlaces;
 use crate::panel::{Info, Panel};
-use crate::phone::{Event, Server, Status};
+use crate::phone::{Call, Event, Server, Status};
 use crate::policy;
 use crate::popups::{Popup, Popups};
 use crate::settings::{self, ClickAction, Hotkey, PanelPlace, Settings, SwipeAction};
@@ -46,11 +46,14 @@ const PREVIEW: usize = 6;
 const DURING_MENU: usize = 7;
 const KNOCK: usize = 8;
 const COPIED: usize = 9;
+const ASKED: usize = 10;
 
 const COUNT_STEP: f64 = 0.25;
 const HISTORY: usize = 200;
 /// The pop-up about a new version.
 const UPDATE: &str = "update";
+/// The made-up call, to see what one looks like.
+const SAMPLE_CALL: &str = "sample call";
 
 /// Waits until the app isn't busy, because Windows calls back while it's open.
 pub enum Later {
@@ -73,6 +76,8 @@ pub struct App {
     events: Receiver<Event>,
     code: String,
     status: Status,
+    /// The version of the phone app, once a phone has connected.
+    phone_app: Option<String>,
     address: Option<String>,
     squares: Option<qr::Squares>,
     wallpaper: Wallpaper,
@@ -91,6 +96,10 @@ pub struct App {
     previews: u32,
     /// The card whose code was just copied, and whether that worked.
     copied: Option<(String, bool)>,
+    /// The call that the phone should decline or silence, until it has.
+    asked: Option<(String, Asked)>,
+    /// The call that the ringtone plays for.
+    rings_for: Option<String>,
     places: Places,
     source: Source,
     update: update::State,
@@ -149,6 +158,7 @@ impl App {
             events,
             code,
             status: Status::Waiting,
+            phone_app: None,
             address: None,
             squares: None,
             wallpaper,
@@ -165,6 +175,8 @@ impl App {
             last_frame: None,
             previews: 0,
             copied: None,
+            asked: None,
+            rings_for: None,
             taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
             later: vec![],
             #[cfg(feature = "snapshots")]
@@ -317,6 +329,11 @@ impl App {
             more: None,
             code: self.settings.copy_codes.then(|| policy::one_time_code(&item.text)).flatten(),
             copied: self.copied.as_ref().filter(|(key, _)| *key == item.key).map(|(_, worked)| *worked),
+            call: item.call.map(|call| CallView {
+                can_decline: call.decline,
+                is_silenced: call.silenced,
+                asked: self.asked.as_ref().filter(|(key, _)| *key == item.key).map(|(_, asked)| *asked),
+            }),
             is_expanded: self.panel_expanded(&item.key),
             clearable: item.clearable,
             icon: item.icon.clone(),
@@ -374,7 +391,9 @@ impl App {
 
         let now = win::now();
         let is_piled = self.is_piled();
-        let mut sections: Vec<Section> = vec![];
+        // A call that rings is above everything else, also above the stack.
+        let calls = self.store.ringing.iter().map(|i| Section { heading: None, cards: vec![self.view_of(i, now)], is_stack: false });
+        let mut sections: Vec<Section> = calls.collect();
         if is_piled {
             let mut cards: Vec<CardView> = self.store.all().iter().map(|i| self.view_of(i, now)).collect();
             cards[0].more = Some(format!("{} more", cards.len() - 1));
@@ -417,7 +436,12 @@ impl App {
                 match change {
                     Change::Arrived(item) => self.arrived(&item),
                     Change::Alerted(item) => self.alerted(&item),
-                    Change::Removed(key) => self.popups.remove(&key),
+                    Change::Rings(item) => self.call_rings(&item),
+                    Change::StillRings(item) => self.call_changed(&item),
+                    Change::Removed(key) | Change::StopsRinging(key) => {
+                        self.popups.remove(&key);
+                        self.call_ends(&key);
+                    }
                     Change::Cleared(keys) => self.server.send(serde_json::json!({ "type": "dismiss", "keys": keys })),
                 }
             }
@@ -463,13 +487,119 @@ impl App {
         if !decision.popup || is_in_view {
             return;
         }
+        let view = self.popup_view_of(item);
+        self.pop_up(Popup { view, conversation: item.conversation.as_ref().map(|c| format!("{}|{c}", item.pkg)), left: self.settings.seconds, is_own: false });
+    }
+
+    /// What a pop-up may show of it.
+    fn popup_view_of(&self, item: &Item) -> CardView {
         let mut view = self.view_of(item, win::now());
         (view.title, view.subtitle, view.text) = policy::preview(&self.settings, item);
-        if view.text != item.text {
+        if view.text != item.text || view.title != item.heading() {
             (view.code, view.photo) = (None, None);
         }
         (view.is_expanded, view.copied) = (false, None);
-        self.pop_up(Popup { view, conversation: item.conversation.as_ref().map(|c| format!("{}|{c}", item.pkg)), left: self.settings.seconds, is_own: false });
+        view
+    }
+
+    // Calls
+
+    fn call_rings(&mut self, item: &Rc<Item>) {
+        let decision = policy::decide_call(&self.settings, item, win::clock());
+        let attention = win::attention();
+        let is_blocked = match attention {
+            Attention::Presenting => true,
+            Attention::FullScreen => !self.settings.over_full_screen,
+            // It may still ring when the user comes back and unlocks the PC.
+            Attention::Away | Attention::Normal => false,
+        };
+        if !decision.popup || (is_blocked && self.options.data.is_none()) {
+            return;
+        }
+        if decision.sound && attention != Attention::Away && !item.call.is_some_and(|c| c.silenced) {
+            self.play_ringtone(&item.key);
+        }
+        if self.panel.stage.is_visible && self.settings.keep_on_top {
+            self.panel.scroll.target = 0.0; // That's where it appears.
+            return;
+        }
+        let view = self.popup_view_of(item);
+        self.pop_up(Popup { view, conversation: None, left: f64::INFINITY, is_own: false });
+    }
+
+    fn call_changed(&mut self, item: &Rc<Item>) {
+        let is_silenced = item.call.is_some_and(|c| c.silenced);
+        if is_silenced {
+            self.stop_ringtone(&item.key);
+            if self.asked.as_ref().is_some_and(|(key, asked)| *key == item.key && *asked == Asked::Silence) {
+                self.asked = None;
+            }
+        }
+        self.popups.update(self.popup_view_of(item));
+    }
+
+    /// The next call can use the same key, so nothing may be left of this one.
+    fn call_ends(&mut self, key: &str) {
+        self.stop_ringtone(key);
+        self.asked.take_if(|(asked, _)| asked == key);
+    }
+
+    fn answer_call(&mut self, key: &str, asked: Asked) {
+        self.stop_ringtone(key);
+        if key == SAMPLE_CALL {
+            return self.answer_sample(asked);
+        }
+        let Some(item) = self.store.item(key).filter(|i| i.call.is_some()).cloned() else { return };
+        let action = if asked == Asked::Silence { "silence" } else { "decline" };
+        self.server.send(serde_json::json!({ "type": "call", "key": item.phone_key, "action": action }));
+        self.asked = Some((key.into(), asked));
+        timer(self.hidden, ASKED, 4000);
+        self.call_changed(&item);
+        self.show_cards();
+    }
+
+    /// The phone hasn't done it, so the buttons can be pressed again.
+    fn forget_asked(&mut self) {
+        let Some((key, asked)) = self.asked.take() else { return };
+        let Some(item) = self.store.item(&key).cloned() else { return };
+        if asked != Asked::Silence {
+            self.asked = Some((key, Asked::DeclineFailed));
+        }
+        self.call_changed(&item);
+        self.show_cards();
+    }
+
+    fn play_ringtone(&mut self, key: &str) {
+        self.rings_for = Some(key.into());
+        win::ring(&self.settings.ring_file);
+    }
+
+    fn stop_ringtone(&mut self, key: &str) {
+        if self.rings_for.as_deref() == Some(key) {
+            self.rings_for = None;
+            win::stop_sound();
+        }
+    }
+
+    /// Shows a made-up call, to try the settings.
+    fn sample_call(&mut self) {
+        let item = Item { app: "Phone".into(), title: "Sam".into(), text: "Incoming call".into(), call: Some(Call { decline: true, silenced: false }), ..Default::default() };
+        let view = CardView { key: SAMPLE_CALL.into(), when: "now".into(), ..self.popup_view_of(&item) };
+        if self.settings.ring {
+            self.play_ringtone(SAMPLE_CALL);
+        }
+        self.pop_up(Popup { view, conversation: None, left: 20.0, is_own: true });
+    }
+
+    fn answer_sample(&mut self, asked: Asked) {
+        let sample = self.popups.shown.iter().find(|p| p.view.key == SAMPLE_CALL).map(|p| p.view.clone());
+        match sample {
+            Some(view) if asked == Asked::Silence => {
+                let call = view.call.map(|c| CallView { is_silenced: true, ..c });
+                self.popups.update(CardView { call, ..view });
+            }
+            _ => self.popups.remove(SAMPLE_CALL),
+        }
     }
 
     fn pop_up(&mut self, popup: Popup) {
@@ -478,6 +608,10 @@ impl App {
     }
 
     fn play_sound(&mut self) {
+        // Windows plays one sound at a time, and the ringtone is more important.
+        if self.rings_for.is_some() {
+            return;
+        }
         let pause = Duration::from_secs_f64(self.settings.sound_pause);
         if self.last_sound.is_none_or(|last| last.elapsed() >= pause) {
             self.last_sound = Some(Instant::now());
@@ -542,11 +676,18 @@ impl App {
                             self.save_soon();
                         }
                     }
+                    if status != Status::Connected {
+                        self.store.stop_ringing();
+                    }
                     self.tell_problem();
                     self.panel.stage.is_dirty = true;
                     self.refresh_control();
                 }
-                Event::Message(message) => {
+                Event::AppVersion(version) => self.phone_app = Some(version),
+                Event::Message(mut message) => {
+                    if !self.settings.calls {
+                        message.call = None;
+                    }
                     if let (Some(pkg), Some(name), "posted") = (&message.pkg, &message.app, message.kind.as_str()) {
                         if self.settings.apps.get(pkg).is_none_or(|a| a.name != *name) {
                             self.settings.apps.entry(pkg.clone()).or_default().name = name.clone();
@@ -728,6 +869,7 @@ impl App {
         }
         // Otherwise the notification stays in the widget, like on an iPhone.
         self.popups.remove(key);
+        self.stop_ringtone(key);
         self.react();
     }
 
@@ -745,6 +887,9 @@ impl App {
 
     fn press_panel(&mut self, hit: Hit) {
         match hit {
+            Hit::Card(key) if self.store.item(&key).is_some_and(|i| i.call.is_some()) => {}
+            Hit::CallDecline(key) => self.answer_call(&key, Asked::Decline),
+            Hit::CallSilence(key) => self.answer_call(&key, Asked::Silence),
             Hit::Card(_) if self.is_piled() => self.unfold(),
             Hit::CardClear(key) if self.is_piled() => self.panel.list.offer_clear(&key),
             Hit::Fold => self.fold(),
@@ -820,6 +965,10 @@ impl App {
                 self.popups.remove(&key);
                 self.open_control(Page::Updates);
             }
+            // Only its buttons do something, so that a call doesn't disappear by accident.
+            Hit::Card(key) if self.popups.shown.iter().any(|p| p.view.key == key && p.view.call.is_some()) => {}
+            Hit::CallDecline(key) => self.answer_call(&key, Asked::Decline),
+            Hit::CallSilence(key) => self.answer_call(&key, Asked::Silence),
             Hit::Card(key) => match self.settings.click {
                 ClickAction::Expand if !self.popups.shown.iter().any(|p| p.view.key == key && p.is_own) => {
                     for popup in self.popups.shown.iter_mut().filter(|p| p.view.key == key) {
@@ -840,7 +989,7 @@ impl App {
     }
 
     fn card_menu(&mut self, key: String, place: POINT) {
-        let Some(item) = self.store.item(&key) else { return };
+        let Some(item) = self.store.item(&key).filter(|i| i.call.is_none()) else { return };
         let mut items = vec![MenuItem::new("Copy text"), MenuItem::line()];
         items.extend(["Remind me in 10 minutes", "Remind me in 1 hour", "Remind me this evening", "Remind me tomorrow morning"].map(MenuItem::new));
         items.extend([MenuItem::line(), MenuItem::new(format!("No pop-ups from {}", item.app)), MenuItem::new(format!("Settings for {}", item.app)), MenuItem::new("Control center")]);
@@ -1039,6 +1188,7 @@ impl App {
                 _ => colors.text_secondary,
             },
             newest: self.newest.as_ref(),
+            old_phone_app: self.phone_app.as_ref().is_some_and(|version| is_newer(control::CALLS_NEED, version)).then_some(colors.attention),
             can_install: update::can_install(&self.places),
         };
         control.has_update = self.newest.is_some();
@@ -1049,6 +1199,9 @@ impl App {
     fn settings_changed(&mut self) {
         let was_light = self.look.colors.is_light;
         self.apply_settings();
+        if !self.settings.ring {
+            self.stop_ringtone(&self.rings_for.clone().unwrap_or_default());
+        }
         self.react();
         self.check_quiet();
         self.save_soon();
@@ -1141,6 +1294,7 @@ impl App {
             }
             Act::Pair => self.pair(),
             Act::ShowWidget => self.panel.show(true),
+            Act::SampleCall => self.sample_call(),
             Act::TryKnownSound => win::play(&self.settings.sound_file),
             Act::StartWithWindows => {
                 // A test copy must not change how the real one starts.
@@ -1286,7 +1440,16 @@ impl App {
                 self.store.settle_summaries();
                 self.react();
             }
-            COUNT_DOWN => self.popups.count_down(COUNT_STEP, &self.settings),
+            COUNT_DOWN => {
+                self.popups.count_down(COUNT_STEP, &self.settings);
+                if !self.popups.shown.iter().any(|p| p.view.key == SAMPLE_CALL) {
+                    self.stop_ringtone(SAMPLE_CALL);
+                }
+            }
+            ASKED => {
+                stop_timer(self.hidden, ASKED);
+                self.forget_asked();
+            }
             ASK_TIMEOUT => {
                 stop_timer(self.hidden, ASK_TIMEOUT);
                 self.panel.ask(None);
@@ -1371,9 +1534,9 @@ impl App {
             }
             WM_RBUTTONUP => {
                 let place = POINT { x: px + p.stage.x, y: py + p.stage.y };
-                match p.stage.hit_at(x, y) {
-                    Some(Hit::Card(key) | Hit::CardClear(key) | Hit::CardCode(key)) => self.card_menu(key, place),
-                    _ => self.main_menu(place),
+                match p.stage.hit_at(x, y).as_ref().and_then(Hit::card) {
+                    Some(key) => self.card_menu(key.clone(), place),
+                    None => self.main_menu(place),
                 }
             }
             WM_MOUSEWHEEL if !p.is_pairing => p.scroll_by(-wheel(w) * 0.9),
@@ -1501,8 +1664,8 @@ impl App {
             }
             WM_RBUTTONUP => {
                 let place = POINT { x: px + p.stage.x, y: py + p.stage.y };
-                if let Some(Hit::Card(key) | Hit::CardClear(key) | Hit::CardCode(key)) = p.stage.hit_at(x, y) {
-                    self.card_menu(key, place);
+                if let Some(key) = p.stage.hit_at(x, y).as_ref().and_then(Hit::card) {
+                    self.card_menu(key.clone(), place);
                 }
             }
             WM_MOUSEHWHEEL => return sideways(w, l, &mut p.stage.clone_place(), |x, y, distance| {

@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct Popup {
     pub view: CardView,
     pub conversation: Option<String>,
-    /// Seconds until it leaves.
+    /// Seconds until it leaves. Endless for a call, which leaves when it stops ringing.
     pub left: f64,
     /// The widget made it, so it's not on the phone.
     pub is_own: bool,
@@ -113,14 +113,16 @@ impl Popups {
         if !self.stage.is_visible {
             self.place(settings, test_place);
         }
-        let most = settings.most as usize;
+        if settings.newest_first { self.shown.insert(0, popup) } else { self.shown.push(popup) };
+        // A call that rings comes first, and the others never push it out.
+        self.shown.sort_by_key(|p| p.view.call.is_none());
+        let calls = self.shown.iter().filter(|p| p.view.call.is_some()).count();
+        let most = calls.max(settings.most as usize);
         if settings.newest_first {
-            self.shown.insert(0, popup);
             self.shown.truncate(most);
         } else {
-            self.shown.push(popup);
             let extra = self.shown.len().saturating_sub(most);
-            self.shown.drain(..extra);
+            self.shown.drain(calls..calls + extra);
         }
         self.arrange();
         if !self.stage.is_visible {
@@ -139,6 +141,14 @@ impl Popups {
         let before = self.shown.len();
         self.shown.retain(|p| p.view.key != key);
         if self.shown.len() != before {
+            self.arrange();
+        }
+    }
+
+    /// Something about a call has changed.
+    pub fn update(&mut self, view: CardView) {
+        if let Some(popup) = self.shown.iter_mut().find(|p| p.view.key == view.key) {
+            popup.view = view;
             self.arrange();
         }
     }

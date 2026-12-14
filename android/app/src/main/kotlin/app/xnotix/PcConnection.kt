@@ -33,6 +33,8 @@ class PcConnection private constructor(
     val network: Network,
     private val socket: Socket,
     private val key: SecretKeySpec,
+    /** The PC can then say when the app is too old for something. */
+    private val version: String,
 ) : Closeable {
     private val input = BufferedInputStream(socket.getInputStream())
     private val output = socket.getOutputStream()
@@ -81,6 +83,7 @@ class PcConnection private constructor(
             JSONObject()
                 .put("type", "hello")
                 .put("device", "${Build.MANUFACTURER.replaceFirstChar(Char::uppercase)} ${Build.MODEL}")
+                .put("version", version)
                 .put("test", test),
         )
         // Only a PC with the same pairing code can answer this.
@@ -143,7 +146,7 @@ class PcConnection private constructor(
                 socket.tcpNoDelay = true
                 socket.soTimeout = CONNECT_TIMEOUT_MS
                 socket.connect(InetSocketAddress(pairing.host, pairing.port), CONNECT_TIMEOUT_MS)
-                val connection = PcConnection(network, socket, keyOf(pairing.code))
+                val connection = PcConnection(network, socket, keyOf(pairing.code), Updates.ownVersion(context))
                 connection.greet(test)
                 socket.soTimeout = 0 // PcLink checks whether the PC is still there.
                 return connection

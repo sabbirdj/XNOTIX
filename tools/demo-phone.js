@@ -4,7 +4,8 @@
 //   node tools/demo-phone.js ABCDEFGHJKLMNPQR
 //
 // Type a command and press Enter: "new" sends another notification, "code" one with a one-time code,
-// "three" several at once, "drop" breaks the connection, "quit" ends it.
+// "three" several at once, "call" lets the phone ring, "answer" picks up there, "miss" ends the call,
+// "drop" breaks the connection, "quit" ends it.
 
 const crypto = require('crypto');
 const net = require('net');
@@ -99,6 +100,12 @@ const icons = {
     const pillars = y > 0.45 && y < 0.65 && [0.28, 0.43, 0.57, 0.72].some((cx) => Math.abs(x - cx) < 0.035);
     return roof || pillars || box(x, y, 0.2, 0.69, 0.8, 0.76, 0.01) ? WHITE : undefined;
   }),
+  phone: app([84, 214, 120], [28, 168, 76], (x, y) => {
+    // A receiver: part of a ring, with the two ends that go to the ear and the mouth.
+    const isBow = Math.abs(Math.hypot(x - 0.78, y - 0.22) - 0.47) < 0.06 && x < 0.66 && y > 0.34;
+    const isEnd = line(x, y, 0.31, 0.3, 0.38, 0.39, 0.15) || line(x, y, 0.61, 0.62, 0.7, 0.69, 0.15);
+    return isBow || isEnd ? WHITE : undefined;
+  }),
 };
 
 // A person in front of a colored background. The widget cuts it into a circle.
@@ -115,7 +122,7 @@ const photos = {
 
 const MINUTE = 60_000;
 const started = Date.now();
-const names = { messages: 'Messages', mail: 'Mail', calendar: 'Calendar', weather: 'Weather', music: 'Music', bank: 'Bank' };
+const names = { messages: 'Messages', mail: 'Mail', calendar: 'Calendar', weather: 'Weather', music: 'Music', bank: 'Bank', phone: 'Phone' };
 
 function notification(key, id, title, text, time, extra = {}) {
   return { type: 'posted', key, pkg: `demo.${id}`, app: names[id], title, text, time, group: id, clearable: true, ongoing: false, summary: false, alert: true, alertOnce: false, ...extra };
@@ -186,7 +193,7 @@ function connect() {
         const mine = crypto.randomBytes(16).toString('base64');
         connection.write(`HI ${mine}\n`);
         session = `${text.slice(3)}:${mine}`;
-        seal({ type: 'hello', device: 'Demo phone', test: false });
+        seal({ type: 'hello', device: 'Demo phone', version: '1.2.4', test: false });
         continue;
       }
       const message = open(text);
@@ -204,6 +211,11 @@ function connect() {
           console.log(`Cleared on the PC: ${key}`);
         }
       }
+      if (message.type === 'call' && showing.get(message.key)?.call) {
+        console.log(`The PC says ${message.action}.`);
+        if (message.action === 'decline') hangUp();
+        if (message.action === 'silence') call({ silenced: true });
+      }
     }
   });
 }
@@ -213,10 +225,31 @@ function post(x) {
   send(x);
 }
 
+// Like Android: the phone app's notification stays the same one from the first ring until the call ends.
+function call(state = {}) {
+  const time = showing.get('call')?.time ?? Date.now();
+  post(notification('call', 'phone', 'Sam', 'Incoming call', time, { ongoing: true, clearable: false, photo: photos.sam, call: { decline: true, silenced: false, ...state } }));
+}
+
+function answer() {
+  if (showing.has('call')) post(notification('call', 'phone', 'Sam', 'Ongoing call', Date.now(), { ongoing: true, clearable: false, photo: photos.sam }));
+}
+
+function hangUp() {
+  if (showing.delete('call')) send({ type: 'removed', key: 'call' });
+}
+
 const commands = {
   new: () => post(later[next++ % later.length]()),
   code: () => post(notification('code', 'bank', 'Bank', 'Your code is 482913. It works for 5 minutes.', Date.now())),
   three: () => later.forEach((make) => post(make())),
+  call: () => call(),
+  answer,
+  miss: () => {
+    if (!showing.has('call')) return;
+    hangUp();
+    post(notification('missed', 'phone', 'Sam', 'Missed call', Date.now()));
+  },
   drop: () => connection.destroy(),
   quit: () => process.exit(0),
 };

@@ -14,6 +14,8 @@ pub enum Hit {
     Card(String),
     CardClear(String),
     CardCode(String),
+    CallDecline(String),
+    CallSilence(String),
     ShowLess(String),
     ThreadClear(String),
     SwipeClear,
@@ -53,6 +55,16 @@ pub struct Spot {
     pub rect: Rect,
     pub name: String,
     pub state: State,
+}
+
+impl Hit {
+    /// The card that it belongs to.
+    pub fn card(&self) -> Option<&String> {
+        match self {
+            Hit::Card(key) | Hit::CardClear(key) | Hit::CardCode(key) | Hit::CallDecline(key) | Hit::CallSilence(key) => Some(key),
+            _ => None,
+        }
+    }
 }
 
 impl Spot {

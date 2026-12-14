@@ -45,6 +45,8 @@ pub enum Status {
 
 pub enum Event {
     Status(Status, String),
+    /// The version of the app on the phone that has just connected. Empty before 1.2.4, which didn't say it yet.
+    AppVersion(String),
     Message(Box<Message>),
 }
 
@@ -57,6 +59,7 @@ pub struct Message {
 
     // hello
     pub device: Option<String>,
+    pub version: Option<String>,
     pub test: bool,
 
     // sync: every notification that's on the phone when it connects
@@ -86,12 +89,25 @@ pub struct Message {
     /// For a chat: a picture of the person or group, as a PNG.
     pub photo: Option<String>,
 
+    /// Only while a call rings.
+    pub call: Option<Call>,
+
     /// The phone made a sound or popped it up, so the PC should too.
     pub alert: bool,
     /// The app asked not to alert again when it updates this notification.
     pub alert_once: bool,
     /// It was already on the phone when it connected, so it isn't news.
     pub initial: bool,
+}
+
+/// A call that's ringing on the phone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Call {
+    /// The phone knows a way to decline it.
+    pub decline: bool,
+    /// The phone doesn't make a sound for it any more.
+    pub silenced: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -315,6 +331,7 @@ impl Server {
         if let Some(previous) = previous {
             let _ = previous.stream.shutdown(Shutdown::Both);
         }
+        report(Event::AppVersion(hello.version.unwrap_or_default()));
         report(Event::Status(Status::Connected, hello.device.unwrap_or_else(|| "your phone".into())));
 
         // From here on the phone may be silent for hours.
@@ -572,8 +589,9 @@ mod tests {
     fn stays_connected_while_the_phone_is_silent() {
         let events = server(45871 + 101);
         let mut phone = Phone::call(45871 + 101, "ABCDEFGHJKLMNPQR");
-        phone.send(r#"{"type":"hello","device":"Test"}"#);
+        phone.send(r#"{"type":"hello","device":"Test","version":"1.2.1"}"#);
         assert!(phone.receive().unwrap().contains("welcome"));
+        assert!(matches!(events.recv_timeout(Duration::from_secs(2)), Ok(Event::AppVersion(version)) if version == "1.2.1"));
         assert!(matches!(events.recv_timeout(Duration::from_secs(2)), Ok(Event::Status(Status::Connected, device)) if device == "Test"));
         // Longer than the limit for the greeting.
         assert!(events.recv_timeout(GREETING_TIMEOUT * 5 / 2).is_err(), "the widget hung up");

@@ -2,7 +2,7 @@
 
 XNOTIX shows the notifications of your Android phone on your own Windows PC. Your notifications never go through a server. There's no account, there are no ads and no statistics about you.
 
-This applies to both parts, the widget for Windows and the app for Android, from version 1.1.0. Last changed on 14 December 2026.
+This applies to both parts, the widget for Windows and the app for Android, from version 1.2.4. Last changed on 15 December 2026.
 
 ## In short
 
@@ -13,10 +13,11 @@ Both parts can also look for new versions on the project's website, but only if 
 ## What goes from your phone to your PC
 
 - Each notification: the app's name and icon, the title and text, the time, and details such as whether it's ongoing. For chats also the last messages in it, and the picture of the person or group.
-- The phone's maker and model, so the widget can say what it's connected to.
+- While a call rings: what its notification says, such as the caller's name or number and picture. Never the sound of a call.
+- The phone's maker and model, so the widget can say what it's connected to, and the app's version, so it can say when the app is too old.
 - When a notification is cleared on the phone.
 
-The PC sends back which notifications you cleared there, and its name, so the app can say where your notifications show.
+The PC sends back which notifications you cleared there, whether you pressed **Decline** or **Silence** for a call, and its name, so the app can say where your notifications show.
 
 ## How it's sent
 
@@ -42,7 +43,7 @@ XNOTIX only installs a new version that's signed with the project's own key, so 
 |---|---|---|
 | PC, in memory only | Your notifications, and a history of the last 200 | Until you quit the widget. You can turn the history off. |
 | PC, `%APPDATA%\XNOTIX\settings.json` | Your settings, the names of the apps that have sent notifications, the phone's name, its last address, whether it looks for updates and when it last did, and the pairing code, encrypted for your Windows account | Until you delete it. Removing XNOTIX asks whether it should go too. |
-| Phone, in the app's private storage | The address of your PC, the pairing code, whether the app looks for updates and when it last did, and what's new in the next version | Until you remove the app. It isn't part of Android's backups. |
+| Phone, in the app's private storage | The address of your PC, the pairing code, whether the app looks for updates and when it last did, and what's new in the next version. During a call that you silenced: that the ringtone has to come back afterwards. | Until you remove the app. It isn't part of Android's backups. |
 
 Notifications are never written to a file. If you copy one, it's on the Windows clipboard like any other text. To draw the glass, the widget reads your desktop wallpaper, and that stays in memory too.
 
@@ -57,6 +58,8 @@ Notifications are never written to a file. If you copy one, it's on the Windows 
 | No battery limit, keep awake | So that notifications arrive while the phone sleeps. |
 | Install apps | Only for new versions of XNOTIX itself. Android asks you for this permission before the first update, and again before each one is installed. |
 | Show notifications | Only to say that there's a new version, or that it's in. Asked after you turn on **Look for updates**. |
+| Make and manage phone calls | Optional, for the step **Decline calls**. Only to decline a call that's ringing, when you press **Decline** on your PC. The app never calls anyone and can't hear your calls. |
+| Vibrate | Only to end the vibration of a call that you silence on your PC. |
 | Link with a device, for one-time codes | Optional. Android 15 and newer hide messages with codes from the app until you allow this. |
 
 You can take each of them away again in Android's settings.

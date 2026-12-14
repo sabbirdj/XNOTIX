@@ -26,6 +26,7 @@ pub enum Page {
     Animation,
     Popups,
     Sound,
+    Calls,
     Quiet,
     Apps,
     Rules,
@@ -35,7 +36,7 @@ pub enum Page {
 }
 
 /// Name, icon and the color behind it.
-pub const PAGES: [(Page, &str, char, Color); 13] = [
+pub const PAGES: [(Page, &str, char, Color); 14] = [
     (Page::Overview, "Overview", '\u{E80F}', 0xFF0A78E6),
     (Page::PopupPlace, "Pop-up position", '\u{E7F4}', 0xFF5856D6),
     (Page::StackPlace, "Stack position", '\u{E81E}', 0xFF8F6A3E),
@@ -43,6 +44,7 @@ pub const PAGES: [(Page, &str, char, Color); 13] = [
     (Page::Animation, "Animation", '\u{E768}', 0xFFD9377E),
     (Page::Popups, "Pop-ups", '\u{E8BD}', 0xFFD93A32),
     (Page::Sound, "Sound", '\u{E767}', 0xFFC85A00),
+    (Page::Calls, "Calls", '\u{E717}', 0xFF248A3D),
     (Page::Quiet, "Quiet time", '\u{E708}', 0xFF4B49B8),
     (Page::Apps, "Apps", '\u{E71D}', 0xFF23813C),
     (Page::Rules, "Rules", '\u{E71C}', 0xFF0E7C86),
@@ -73,6 +75,7 @@ pub enum Act {
     StartWithWindows,
     ShowWidget,
     TryKnownSound,
+    SampleCall,
     OpenApp(String),
     CloseApp,
     /// The stack goes back to where it was dragged.
@@ -190,6 +193,10 @@ fn phone_name(s: &Settings) -> Option<Row> {
     (!s.phone.is_empty()).then(|| row.note(format!("Leave it empty for its own name, {}.", s.phone)).types(|s, name| s.rename_phone(&name)))
 }
 
+fn old_phone_app(color: Color) -> Row {
+    Row::new("The phone app is too old for calls", Kind::Status(color)).note(format!("Install XNOTIX {CALLS_NEED} or newer on your phone too."))
+}
+
 fn buttons(list: &[(&str, Act)]) -> Row {
     Row::new("", Kind::Buttons(list.iter().map(|(label, act)| (label.to_string(), act.clone())).collect()))
 }
@@ -218,10 +225,14 @@ pub struct Facts<'a> {
     pub update_color: Color,
     /// The newer version that the website has.
     pub newest: Option<&'a Release>,
+    /// The color for a warning, if the app on the phone is too old to tell the PC about calls.
+    pub old_phone_app: Option<Color>,
     /// This is the installed widget, so it can be replaced.
     pub can_install: bool,
 }
 
+/// The first phone app that says which version it is, and that finds the calls of every phone app.
+pub const CALLS_NEED: &str = "1.2.4";
 const OVERLAP: &str = "Both are in the same place now, so pop-ups cover the stack. Move one of them.";
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const COLORS: [(Color, &str); 10] = [
@@ -261,6 +272,7 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
                 rows.insert(1, Row::new(format!("XNOTIX {} is here", newest.version), link).note("Click to see what's new."));
             }
             rows.extend(phone_name(s));
+            rows.extend(facts.old_phone_app.map(old_phone_app));
             rows.push(buttons(&[("Pair a phone", Act::Pair), ("Show the widget", Act::ShowWidget)]));
             rows.push(note(&facts.memory));
             rows
@@ -411,6 +423,37 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
                 )
                 .note("So a busy group chat makes one sound instead of ten."),
             ]
+        }
+        Page::Calls => {
+            let mut rows = vec![
+                switch("Show calls while they ring", s.calls, |s, on| s.calls = on)
+                    .note("With buttons to decline the call or to silence the phone. To answer and talk, pick up the phone."),
+                buttons(&[("Show an example", Act::SampleCall)]),
+            ];
+            if let Some(color) = facts.old_phone_app {
+                rows.insert(0, old_phone_app(color));
+            }
+            if s.calls {
+                rows.extend([heading("Ringtone"), switch("Ring on this PC too", s.ring, |s, on| s.ring = on)]);
+                if s.ring {
+                    let sounds = win::ringtones();
+                    let selected = sounds.iter().position(|n| *n == s.ring_file).unwrap_or(0);
+                    let names = sounds.iter().map(|n| n.trim_end_matches(".wav").replace("Ring0", "Ring 0").replace("Ring1", "Ring 1").replace("Alarm", "Alarm ")).collect();
+                    let mut pick = menu("Sound", names, selected, move |s, i| {
+                        if let Some(name) = win::ringtones().get(i) {
+                            s.ring_file = name.clone();
+                        }
+                    });
+                    pick.note = "The ringtones that come with Windows.".into();
+                    rows.push(pick);
+                }
+                rows.extend([
+                    heading("Quiet time"),
+                    switch("Show calls then too", s.quiet_calls, |s, on| s.quiet_calls = on)
+                        .note("Calls from the people on the Quiet time page always come through."),
+                ]);
+            }
+            rows
         }
         Page::Quiet => {
             let times: Vec<String> = (0..48).map(|i| win::time_of_day(i * 30)).collect();

@@ -151,6 +151,8 @@ pub struct Settings {
     pub click: ClickAction,
     pub swipe: SwipeAction,
     pub copy_codes: bool,
+    /// Calls that ring on the phone show until they stop.
+    pub calls: bool,
 
     // Animation
     pub animation: Animation,
@@ -175,6 +177,9 @@ pub struct Settings {
     pub sound: bool,
     pub sound_file: String,
     pub sound_pause: f64,
+    /// Plays a ringtone here while a call rings.
+    pub ring: bool,
+    pub ring_file: String,
 
     // Quiet time
     pub do_not_disturb: bool,
@@ -186,6 +191,7 @@ pub struct Settings {
     pub quiet_days: u32,
     pub allowed_people: String,
     pub allowed_words: String,
+    pub quiet_calls: bool,
     pub quiet_summary: bool,
 
     pub history: bool,
@@ -246,6 +252,7 @@ impl Default for Settings {
             click: ClickAction::Widget,
             swipe: SwipeAction::Hide,
             copy_codes: true,
+            calls: true,
             animation: Animation::Slide,
             from: From::Auto,
             speed: 1.0,
@@ -264,6 +271,8 @@ impl Default for Settings {
             sound: false,
             sound_file: "Windows Notify Messaging.wav".into(),
             sound_pause: 5.0,
+            ring: false,
+            ring_file: "Ring05.wav".into(),
             do_not_disturb: false,
             quiet_hours: false,
             quiet_from: 23 * 60,
@@ -271,6 +280,7 @@ impl Default for Settings {
             quiet_days: 0x7F,
             allowed_people: String::new(),
             allowed_words: String::new(),
+            quiet_calls: false,
             quiet_summary: true,
             history: true,
             apps: BTreeMap::new(),
@@ -334,6 +344,7 @@ impl Settings {
         self.quiet_from %= 24 * 60;
         self.quiet_to %= 24 * 60;
         // Only a file name, never a path to somewhere else.
+        self.ring_file = Path::new(&self.ring_file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(d.ring_file);
         self.sound_file = Path::new(&self.sound_file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(d.sound_file);
     }
 

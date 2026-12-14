@@ -39,7 +39,7 @@ fn actions<'a>(settings: &'a Settings, item: &'a Item) -> impl Iterator<Item = R
 /// False for what the user doesn't want to see in the widget.
 pub fn is_listed(settings: &Settings, item: &Item) -> bool {
     !settings.apps.get(&item.pkg).is_some_and(|a| a.hidden)
-        && (settings.show_ongoing || !item.ongoing)
+        && (settings.show_ongoing || !item.ongoing || item.call.is_some())
         && !actions(settings, item).any(|a| a == RuleAction::Hide)
 }
 
@@ -80,6 +80,21 @@ pub fn decide(settings: &Settings, item: &Item, now: Clock) -> Decision {
     Decision { popup, sound, held_back }
 }
 
+/// What to do with a call that begins to ring. It's shown until it stops, so it has its own settings.
+pub fn decide_call(settings: &Settings, item: &Item, now: Clock) -> Decision {
+    let app = settings.app(&item.pkg);
+    let actions: Vec<_> = actions(settings, item).collect();
+    if !settings.calls || app.hidden || actions.contains(&RuleAction::Hide) {
+        return Decision::default();
+    }
+    let always = actions.contains(&RuleAction::Always);
+    let comes_through = always || settings.quiet_calls || app.important || has_word(&settings.allowed_people, &item.title);
+    let is_silent = is_quiet(settings, now) && !comes_through;
+    let popup = always || (settings.popups && app.popups && !is_silent && !actions.contains(&RuleAction::Quiet));
+    // The phone's notification about the missed call is what counts as held back.
+    Decision { popup, sound: popup && settings.ring, held_back: false }
+}
+
 /// Title, subtitle and text as a pop-up may show them.
 pub fn preview(settings: &Settings, item: &Item) -> (String, String, String) {
     let preview = match settings.preview {
@@ -88,6 +103,9 @@ pub fn preview(settings: &Settings, item: &Item) -> (String, String, String) {
     };
     match preview {
         Preview::Full => (item.heading().into(), item.subtitle.clone(), item.text.clone()),
+        // Only what a call says is the same for every call.
+        Preview::Sender if item.call.is_some() => (item.heading().into(), String::new(), item.text.clone()),
+        Preview::App if item.call.is_some() => (item.app.clone(), String::new(), "Incoming call".into()),
         Preview::Sender => (item.heading().into(), item.subtitle.clone(), "New notification".into()),
         Preview::App => (item.app.clone(), String::new(), "New notification".into()),
     }
@@ -177,6 +195,23 @@ mod tests {
         assert!(decide(&s, &item("a", "Sam", "It's URGENT"), NOON).popup);
         s.apps.insert("bank".into(), AppSettings { important: true, ..Default::default() });
         assert!(decide(&s, &item("bank", "x", "y"), NOON).popup);
+    }
+
+    #[test]
+    fn calls() {
+        let sam = Item { call: Some(Default::default()), ongoing: true, ..item("dialer", "Sam", "Incoming call") };
+        let shows = |s: &Settings| decide_call(s, &sam, NOON);
+        let usual = Settings::default();
+        assert_eq!(shows(&usual), Decision { popup: true, sound: false, held_back: false });
+        assert!(shows(&Settings { ring: true, ..usual.clone() }).sound);
+        assert!(is_listed(&Settings { show_ongoing: false, ..usual.clone() }, &sam), "that's for music and downloads");
+        assert!(!shows(&Settings { calls: false, ..usual.clone() }).popup);
+        assert!(!shows(&Settings { popups: false, ..usual.clone() }).popup);
+        let quiet = Settings { do_not_disturb: true, ring: true, ..usual.clone() };
+        assert_eq!(shows(&quiet), Decision::default());
+        assert!(shows(&Settings { quiet_calls: true, ..quiet.clone() }).popup);
+        assert!(shows(&Settings { allowed_people: "sam".into(), ..quiet }).popup);
+        assert_eq!(preview(&Settings { preview: Preview::App, ..usual }, &sam), ("dialer".into(), "".into(), "Incoming call".into()));
     }
 
     #[test]

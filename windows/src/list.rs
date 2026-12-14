@@ -222,7 +222,7 @@ impl CardList {
     }
 
     pub fn show(&mut self, sections: Vec<Section>, is_pile: bool) {
-        let top = self.sections.first().and_then(|s| s.cards.first()).and_then(|c| self.card_index(c));
+        let top = self.sections.iter().find(|s| s.is_stack).and_then(|s| s.cards.first()).and_then(|c| self.card_index(c));
         self.source = top.filter(|_| self.is_pile && !is_pile).map(|i| (self.entries[i].y.value, self.entries[i].height.value));
         self.is_pile = is_pile;
         let mut keep: Vec<(Key, Option<CardView>, String)> = vec![];
@@ -725,7 +725,7 @@ impl CardList {
             let entry = &mut self.entries[index];
             let (Some(view), Some(face)) = (&entry.view, &entry.face) else { continue };
             let scale = entry.scale.value as f32;
-            let is_hot = entry.is_top && matches!(hover, Some(Hit::Card(k) | Hit::CardClear(k) | Hit::CardCode(k)) if *k == view.key);
+            let is_hot = entry.is_top && hover.and_then(Hit::card) == Some(&view.key);
             panes.draw(canvas, look, rect, look.radius, scale, opacity, is_hot);
 
             let content = entry.content.value.clamp(0.0, 1.0) as f32;
@@ -787,6 +787,10 @@ impl CardList {
                 if let (Some(label), Some(button)) = (card.code_label(), entry.face.as_ref().and_then(|f| f.code_button)) {
                     spots.push(Spot::button(Hit::CardCode(card.key.clone()), button.moved(rect.x, rect.y), label));
                 }
+                for button in entry.face.iter().flat_map(|f| &f.call_buttons).filter(|b| b.is_active) {
+                    let hit = if button.declines { Hit::CallDecline(card.key.clone()) } else { Hit::CallSilence(card.key.clone()) };
+                    spots.push(Spot::button(hit, button.rect.moved(rect.x, rect.y), button.label));
+                }
                 if card.clearable {
                     spots.push(Spot::button(Hit::CardClear(card.key.clone()), clear_button(rect), "Clear"));
                 }
@@ -813,9 +817,8 @@ impl CardList {
     /// Where a card will be once everything has settled, as its top and bottom.
     pub fn place_of(&self, hit: &Hit) -> Option<(f64, f64)> {
         let entry = self.entries.iter().find(|e| match hit {
-            Hit::Card(k) | Hit::CardClear(k) | Hit::CardCode(k) => e.card() == Some(k),
             Hit::ShowLess(id) | Hit::ThreadClear(id) => matches!(&e.key, Key::Thread(other) if other == id),
-            _ => false,
+            _ => hit.card().is_some_and(|key| e.card() == Some(key)),
         })?;
         Some((entry.y.target, entry.y.target + entry.height.target))
     }

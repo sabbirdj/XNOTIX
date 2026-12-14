@@ -1,7 +1,7 @@
 //! What's on the phone right now, sorted into the threads that the widget shows.
 
 use crate::gfx::Picture;
-use crate::phone::{ChatMessage, Message};
+use crate::phone::{Call, ChatMessage, Message};
 use crate::settings::Grouping;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -20,6 +20,8 @@ pub struct Item {
     pub text: String,
     /// The conversation, or None when this isn't a chat.
     pub conversation: Option<String>,
+    /// Only while it's a call that rings.
+    pub call: Option<Call>,
     pub posted_at: i64,
     pub ongoing: bool,
     pub clearable: bool,
@@ -68,6 +70,12 @@ pub enum Change {
     Cleared(Vec<String>),
     /// New, but not necessarily worth a pop-up.
     Arrived(Rc<Item>),
+    /// A call begins to ring.
+    Rings(Rc<Item>),
+    /// Something about it has changed, such as the caller's name.
+    StillRings(Rc<Item>),
+    /// It was answered, here or on the phone, or it ended.
+    StopsRinging(String),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -125,17 +133,19 @@ pub struct Store {
 
     /// The thread with the newest card first.
     pub threads: Vec<Thread>,
+    /// Without the calls that ring.
     pub ongoing: Vec<Rc<Item>>,
+    pub ringing: Vec<Rc<Item>>,
     /// A summary is waiting. Call `settle_summaries` after a moment.
     pub needs_settling: bool,
 }
 
 impl Store {
     pub fn is_empty(&self) -> bool {
-        self.threads.is_empty() && self.ongoing.is_empty()
+        self.threads.is_empty() && self.ongoing.is_empty() && self.ringing.is_empty()
     }
 
-    /// How many cards there are, including ongoing ones.
+    /// How many cards there are, including ongoing ones. A call that rings is never part of a stack, so it doesn't count.
     pub fn count(&self) -> usize {
         self.ongoing.len() + self.threads.iter().map(|t| t.items.len()).sum::<usize>()
     }
@@ -266,6 +276,14 @@ impl Store {
         self.clear(&all);
     }
 
+    /// The phone is gone, so nobody can say when its calls stop ringing. It sends everything again when it's back.
+    pub fn stop_ringing(&mut self) {
+        for call in std::mem::take(&mut self.ringing) {
+            self.gone(&call.phone_key);
+        }
+        self.arrange();
+    }
+
     /// Takes cards away until later. They stay on the phone.
     pub fn snooze(&mut self, keys: &[String], until: i64) {
         for key in keys {
@@ -321,6 +339,7 @@ impl Store {
             self.phone.len() - 1
         });
 
+        let did_ring = self.phone[index].cards.iter().any(|c| c.call.is_some());
         let mut before: HashMap<String, Rc<Item>> = self.phone[index].cards.drain(..).map(|c| (c.key.clone(), c)).collect();
         let memory = self.cleared.get(&key);
         let photo = message.photo.as_deref().and_then(Picture::from_base64).map(Rc::new);
@@ -356,6 +375,14 @@ impl Store {
 
         self.arrange();
         self.changes.extend(before.into_keys().map(Change::Removed));
+        let rings = self.phone[index].cards.first().filter(|c| c.call.is_some()).cloned();
+        match (did_ring, &rings) {
+            // Also when the phone connects in the middle of it.
+            (false, Some(card)) if alert => self.changes.push(Change::Rings(card.clone())),
+            (true, Some(card)) => self.changes.push(Change::StillRings(card.clone())),
+            (true, None) => self.changes.extend(self.phone[index].cards.first().map(|c| Change::StopsRinging(c.key.clone()))),
+            _ => {}
+        }
 
         let Some(news) = news.filter(|n| !n.is_empty()) else { return };
         if initial {
@@ -364,7 +391,7 @@ impl Store {
         if !summary {
             self.changes.push(Change::Arrived(news.clone()));
         }
-        if !alert || ongoing {
+        if !alert || ongoing || rings.is_some() || did_ring {
             return;
         }
         let posted = &mut self.phone[index];
@@ -403,7 +430,7 @@ impl Store {
             .collect();
         visible.sort_by_key(|c| std::cmp::Reverse(c.posted_at));
 
-        self.ongoing = visible.iter().filter(|c| c.ongoing).cloned().collect();
+        (self.ringing, self.ongoing) = visible.iter().filter(|c| c.ongoing).cloned().partition(|c| c.call.is_some());
         self.threads.clear();
         for card in visible.into_iter().filter(|c| !c.ongoing) {
             let id = match (self.grouping, &card.conversation) {
@@ -485,10 +512,14 @@ fn describe(key: &str, phone_key: &str, message: &Message, chat: Option<&ChatMes
         title: trimmed(&message.title),
         text: trimmed(&message.text),
         posted_at: message.time,
-        ongoing: message.ongoing,
-        clearable: message.clearable,
+        call: message.call,
+        ongoing: message.ongoing || message.call.is_some(),
+        clearable: message.clearable && message.call.is_none(),
         ..Default::default()
     };
+    if item.call.is_some() && item.text.is_empty() {
+        item.text = "Incoming call".into(); // The app leaves it to Android to say so.
+    }
     if let Some(chat) = chat {
         let name = trimmed(&message.conversation);
         let name = without_count(&name, message.messages.as_ref().map_or(0, Vec::len));
@@ -671,6 +702,47 @@ mod tests {
         s.apply(Message { kind: "sync".into(), keys: Some(vec!["b".into()]), ..Default::default() }, all);
         assert_eq!(s.threads[0].items[0].key, "b");
         assert_eq!(shape(&s), [1]);
+    }
+
+    #[test]
+    fn calls_ring_until_they_are_answered() {
+        fn ringing(store: &mut Store) -> Vec<&'static str> {
+            let name = |c| match c {
+                Change::Rings(_) => Some("rings"),
+                Change::StillRings(_) => Some("still rings"),
+                Change::StopsRinging(_) => Some("stops"),
+                Change::Removed(_) => Some("removed"),
+                Change::Alerted(_) => Some("alerted"),
+                _ => None,
+            };
+            store.take_changes().into_iter().filter_map(name).collect()
+        }
+        let call = |call| Message { call, text: None, ongoing: true, ..plain("c", "dialer", "Sam", 4) };
+        let mut s = Store::default();
+        s.apply(call(Some(Call::default())), all);
+        assert_eq!(ringing(&mut s), ["rings"]);
+        assert_eq!((s.ringing[0].text.as_str(), s.can_clear(), s.count()), ("Incoming call", false, 0));
+        s.apply(call(Some(Call { silenced: true, ..Default::default() })), all);
+        assert_eq!(ringing(&mut s), ["still rings"]);
+        s.apply(Message { title: Some("Sam, 0:01".into()), ..call(None) }, all);
+        assert_eq!(ringing(&mut s), ["stops"], "an answered call doesn't pop up again");
+        assert_eq!((s.ringing.len(), s.ongoing.len()), (0, 1));
+        s.apply(Message { kind: "removed".into(), key: Some("c".into()), ..Default::default() }, all);
+        assert_eq!(ringing(&mut s), ["removed"]);
+
+        // The phone connects while it rings, and then the connection breaks.
+        s.apply(Message { initial: true, ..call(Some(Call::default())) }, all);
+        assert_eq!(ringing(&mut s), ["rings"]);
+        s.stop_ringing();
+        assert_eq!(ringing(&mut s), ["removed"]);
+        assert!(s.is_empty());
+        s.apply(Message { initial: true, ..call(Some(Call::default())) }, all);
+        assert_eq!(ringing(&mut s), ["rings"], "it comes back with the phone");
+
+        // Do Not Disturb on the phone keeps the call quiet there.
+        let mut s = Store::default();
+        s.apply(Message { alert: false, ..call(Some(Call::default())) }, all);
+        assert!(ringing(&mut s).is_empty());
     }
 
     #[test]

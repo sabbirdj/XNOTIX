@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.text.SpannableString
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var stayConnected: StepRow
     private lateinit var battery: StepRow
     private var codes: StepRow? = null
+    private var calls: StepRow? = null
     private lateinit var updates: StepRow
     private lateinit var newVersion: View
     private lateinit var newTitle: TextView
@@ -63,6 +65,7 @@ class MainActivity : Activity() {
     private lateinit var code: EditText
     private lateinit var result: TextView
     private var hasCamera = false
+    private var askedForCalls = 0L
     private var shownStatus = ""
 
     private val appUri get() = Uri.fromParts("package", packageName, null)
@@ -169,6 +172,10 @@ class MainActivity : Activity() {
         if (CodeAccess.isNeeded(context)) {
             addLine()
             codes = StepRow(context, R.drawable.ic_key, TEAL, "Show one-time codes") { askForCodes() }.also { add(it) }
+        }
+        if (Calls.canRing(context)) {
+            addLine()
+            calls = StepRow(context, R.drawable.ic_call, ORANGE, "Decline calls") { askForCalls() }.also { add(it) }
         }
         addLine()
         updates = StepRow(context, R.drawable.ic_update, BLUE, "Look for updates") { askForUpdates() }
@@ -306,6 +313,8 @@ class MainActivity : Activity() {
         battery.show(isUnlimited, if (isUnlimited) "No battery limit" else "Android may pause the app when the screen is off")
         val showsCodes = CodeAccess.isOn(this)
         codes?.show(showsCodes, if (showsCodes) "Messages with codes show on your PC" else "Android hides messages with codes from this app")
+        val declines = Calls.isAllowed(this)
+        calls?.show(declines, if (declines) "Your PC can decline a call that's ringing" else "Some phones need this before your PC can decline")
         val looks = Updates.isOn(this)
         updates.show(looks, if (looks) "Once a day, at ${Updates.WEBSITE}" else "The app can tell you about new versions")
         refreshUpdates()
@@ -454,6 +463,29 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    private fun askForCalls() {
+        val info = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri)
+        val dialog = AlertDialog.Builder(this).setTitle("Decline calls")
+        if (Calls.isAllowed(this)) {
+            dialog.setMessage("When a call comes in, your PC shows it with a button to decline it. To turn this off, take the Phone permission back in the app's info.")
+                .setPositiveButton("Keep it on", null)
+                .setNegativeButton("App info") { _, _ -> open(info) }
+        } else {
+            dialog.setMessage(
+                "When a call comes in, your PC shows who's calling. With many apps it can also decline the call already. " +
+                    "If the button Decline is missing on your PC, turn this on.\n\n" +
+                    "Android calls this permission \"make and manage phone calls\". XNOTIX uses it only to decline a call that's " +
+                    "ringing, and only when you press Decline. It never calls anyone and can't hear your calls.",
+            )
+                .setPositiveButton("Continue") { _, _ ->
+                    askedForCalls = SystemClock.elapsedRealtime()
+                    requestPermissions(arrayOf(Calls.PERMISSION), FOR_CALLS)
+                }
+                .setNegativeButton("Not now", null)
+        }
+        dialog.show()
+    }
+
     private fun askForUpdates() {
         val dialog = AlertDialog.Builder(this).setTitle("Look for updates")
         if (Updates.isOn(this)) {
@@ -521,6 +553,14 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<String>, results: IntArray) {
         if (request == FOR_UPDATES) return // Without it, the new version still shows on this page.
+        if (request == FOR_CALLS) {
+            // After two times no, Android doesn't ask any more and answers by itself, faster than anyone could tap.
+            val wasInstant = SystemClock.elapsedRealtime() - askedForCalls < 400
+            if (results.firstOrNull() == PackageManager.PERMISSION_DENIED && wasInstant) {
+                open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri))
+            }
+            return refresh()
+        }
         if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             scan()
         } else {
@@ -583,6 +623,7 @@ class MainActivity : Activity() {
     private companion object {
         const val FOR_SCANNING = 0
         const val FOR_UPDATES = 1
+        const val FOR_CALLS = 2
         const val BLUE = 0xFF0A6ED1.toInt()
         const val GREEN = 0xFF23813C.toInt()
         const val ORANGE = 0xFFC85A00.toInt()

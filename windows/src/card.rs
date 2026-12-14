@@ -1,6 +1,6 @@
 //! What's on a card: who it's from, the text and the pictures.
 
-use crate::gfx::{Canvas, Font, Picture, Rect, Text, TextStyle, text};
+use crate::gfx::{Canvas, Color, Font, Picture, Rect, Text, TextStyle, text};
 use crate::glass::Look;
 use std::rc::Rc;
 
@@ -19,10 +19,47 @@ pub struct CardView {
     pub code: Option<String>,
     /// The button for it was just pressed, and whether that worked.
     pub copied: Option<bool>,
+    /// It's a call that rings, with buttons to answer it.
+    pub call: Option<CallView>,
     pub is_expanded: bool,
     pub clearable: bool,
     pub icon: Option<Rc<Picture>>,
     pub photo: Option<Rc<Picture>>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CallView {
+    pub can_decline: bool,
+    pub is_silenced: bool,
+    /// The button that was pressed, until the phone has done it.
+    pub asked: Option<Asked>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Asked {
+    Decline,
+    Silence,
+    /// The phone should have declined it by now.
+    DeclineFailed,
+}
+
+impl CallView {
+    /// What the button says and whether it can be pressed.
+    fn decline(&self) -> Option<(&'static str, bool)> {
+        self.can_decline.then_some(match self.asked {
+            Some(Asked::Decline) => ("Declining…", false),
+            Some(Asked::DeclineFailed) => ("Try again", true),
+            _ => ("Decline", true),
+        })
+    }
+
+    fn silence(&self) -> (&'static str, bool) {
+        match self.asked {
+            _ if self.is_silenced => ("Silenced", false),
+            Some(Asked::Silence) => ("Silencing…", false),
+            _ => ("Silence", true),
+        }
+    }
 }
 
 impl CardView {
@@ -49,11 +86,27 @@ const RIGHT: f32 = 16.0;
 const BOTTOM: f32 = 14.0;
 const PICTURE: f32 = 40.0;
 
+/// Dark enough for white text, on light and dark cards.
+const DECLINE: Color = 0xFFD70015;
+
+const CALL_GAP: f32 = 8.0;
+/// Room for the sign on a button.
+const CALL_ICON: f32 = 21.0;
+
+pub struct CallButton {
+    pub rect: Rect,
+    pub label: &'static str,
+    pub is_active: bool,
+    pub declines: bool,
+    text: Text,
+}
+
 /// A card's texts, measured for one width.
 pub struct Face {
     pub height: f32,
     /// Where the button for copying the code is, on the card.
     pub code_button: Option<Rect>,
+    pub call_buttons: Vec<CallButton>,
     column: f32,
     column_height: f32,
     title: Text,
@@ -85,15 +138,30 @@ impl Face {
         let mut height = title.h;
         height += subtitle.as_ref().map_or(0.0, |t| t.h) + body.as_ref().map_or(0.0, |t| t.h);
         height += more.as_ref().map_or(0.0, |t| t.h + 2.0);
+        let call: Vec<_> = view.call.iter().flat_map(|c| [c.decline().map(|b| (true, b)), Some((false, c.silence()))]).flatten().collect();
+        let call_text = |label| text(label, TextStyle::one(Font::Bold, 13.0 * size), room / call.len() as f32 - CALL_ICON - 16.0);
+        let call_top = height + 9.0;
+        let mut call_buttons: Vec<CallButton> = vec![];
+        for (i, (declines, (label, is_active))) in call.iter().copied().enumerate() {
+            // Next to each other, as wide as the text above.
+            let (text, width) = (call_text(label), (room - CALL_GAP * (call.len() - 1) as f32) / call.len() as f32);
+            let rect = Rect::new(column + i as f32 * (width + CALL_GAP), 0.0, width, (text.h + 14.0).ceil());
+            height = call_top + rect.h + 1.0;
+            call_buttons.push(CallButton { rect, label, is_active, declines, text });
+        }
         let code_top = height + 7.0;
         if let Some(code) = &code {
             height = code_top + code.h + 10.0;
         }
         let total = height.max(if look.pictures { PICTURE } else { 0.0 }) + TOP + BOTTOM;
         let top = (total + TOP - BOTTOM - height) / 2.0;
+        for button in &mut call_buttons {
+            button.rect.y = top + call_top;
+        }
         Self {
             height: total.ceil(),
             code_button: code.as_ref().map(|c| Rect::new(column, top + code_top, code_width + 28.0, c.h + 10.0)),
+            call_buttons,
             column,
             column_height: height,
             title,
@@ -123,6 +191,17 @@ impl Face {
         if let (Some(code), Some(button)) = (&self.code, self.code_button) {
             canvas.fill(button, button.h / 2.0, colors.control);
             canvas.text_centered(code, button, colors.text);
+        }
+        for CallButton { rect, is_active, declines, text, .. } in &self.call_buttons {
+            let (back, front) = match (declines, is_active) {
+                (true, true) => (DECLINE, 0xFFFFFFFF),
+                (_, true) => (colors.control, colors.text),
+                (_, false) => (colors.control, colors.text_secondary),
+            };
+            canvas.fill(*rect, rect.h / 2.0, back);
+            let x = rect.x + (rect.w - CALL_ICON - text.w) / 2.0;
+            canvas.icon(if *declines { '\u{E778}' } else { '\u{E74F}' }, 13.0, Rect::new(x - 3.0, rect.y, CALL_ICON, rect.h), front);
+            canvas.text(text, x + CALL_ICON, rect.y + (rect.h - text.h) / 2.0, front);
         }
     }
 

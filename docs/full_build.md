@@ -2,7 +2,7 @@
 
 How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes **XNOTIX 1.1.0**: the widget, its setup program and the phone app (version code 11). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.2.4**: the widget, its setup program and the phone app (version code 16). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -75,6 +75,7 @@ These were chosen by the owner of the project. Keep them.
 - One-time codes get a "Copy 123456" button. Once it has copied, it says "Copied".
 - Right-click a card: copy text, remind me later, no pop-ups from this app, settings for this app, control center, clear.
 - Ongoing things such as music and downloads sit in their own "Ongoing" group and can't be cleared.
+- A call that rings is above everything else, also above a closed stack, with the buttons "Decline" and "Silence". Once somebody answers, it moves to "Ongoing".
 - When empty it says "You're all caught up", "Waiting for your phone", or what is wrong.
 - An icon next to the clock: left-click shows the widget, right-click opens the menu. Its tooltip says whether the phone is connected.
 - Keyboard and screen reader support everywhere.
@@ -85,8 +86,10 @@ These were chosen by the owner of the project. Keep them.
 - At most 3 at once. One pop-up per conversation, which always shows its newest message.
 - They wait while the pointer is on one. Swipe to either side to hide. Click to open the widget.
 - None while a full-screen app or game runs, during a presentation, while the PC is locked, or while the widget is kept on top and shows anyway.
+- A call stays until it stops ringing, and the other pop-ups come below it. Only its buttons do something, so it can't be lost with a click.
+- The PC only declines and silences. Answering and talking happen on the phone.
 
-**The control center** has 13 pages: Overview, Pop-up position, Stack position, Glass and look, Animation, Pop-ups, Sound, Quiet time, Apps, Rules, History, Widget and system, Updates. Every change works at once.
+**The control center** has 14 pages: Overview, Pop-up position, Stack position, Glass and look, Animation, Pop-ups, Sound, Calls, Quiet time, Apps, Rules, History, Widget and system, Updates. Every change works at once.
 
 **The setup program** is one file with both programs inside. It installs the widget for the current user, updates it, and puts it into Windows' list of installed apps, where it can be removed again. It looks like the widget.
 
@@ -192,6 +195,7 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 1.2.4 | Calls show while they ring, and can be declined or silenced (3.10, 3.11, 5.12). The control center has a page for them. |
 | 1.1.0 | Both programs can look for new versions and install them (3.24, 5.11). The setup program asks whether that's wanted. |
 | 1.0.0 | New name and logo: Phone Notify became XNOTIX. The setup program replaces the old one and keeps the settings (3.22). The phone app has the same version from now on. Its id is new, so it has to be installed, allowed and paired once more. |
 | 0.9.0 | The stack and the pop-ups each have their own page for their place, distances and width. The stack can stand in nine places too, and grows upwards at the bottom. |
@@ -292,7 +296,7 @@ The `windows` crate only contains what you ask for. These are the features it ne
 | Security | `Security`, `Security_Cryptography` |
 | System | `Foundation`, `Globalization`, `Media_Audio`, `Storage_FileSystem`, `System_Com`, `System_DataExchange`, `System_LibraryLoader`, `System_Memory`, `System_Ole`, `System_Registry`, `System_SystemInformation`, `System_Threading`, `System_Time`, `System_Variant` |
 
-**Package**: name `xnotix`, version 1.1.0, edition 2024, not published. The program is called `XNOTIX`. A second one, `XNOTIX-Setup`, is only built with the feature `setup`, because the finished widget goes inside it (3.21).
+**Package**: name `xnotix`, version 1.2.4, edition 2024, not published. The program is called `XNOTIX`. A second one, `XNOTIX-Setup`, is only built with the feature `setup`, because the finished widget goes inside it (3.21).
 
 **Release build**: `opt-level = 3`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`. Normal builds use `opt-level = 1`, because drawing without any optimization is too slow to judge the motion. Keep `Cargo.lock`, so the versions stay the same on every PC.
 
@@ -524,6 +528,10 @@ Saved as `%APPDATA%\XNOTIX\settings.json`, readable, with names written `LikeThi
 | Click | `Click` | `Widget` | Open the widget, Show the whole text (`Expand`), Hide the pop-up (`Hide`) |
 | Swipe away | `Swipe` | `Hide` | Hide the pop-up, Clear on the phone too (`Clear`) |
 | Button to copy codes | `CopyCodes` | on | |
+| **Calls** | | | |
+| Show calls while they ring | `Calls` | on | |
+| Ring on this PC too, and the ringtone | `Ring`, `RingFile` | off, `Ring05.wav` | |
+| Show calls in quiet time too | `QuietCalls` | off | |
 | **Animation** | | | |
 | Style | `Animation` | `Slide` | Slide, Pop, Drop, Fade, Off |
 | Come from | `From` | `Auto` | Nearest edge, Left, Right, Top, Bottom |
@@ -631,6 +639,9 @@ The heart of the grouping. It turns messages from the phone into cards and threa
 - **A chat card** has the sender as title, the message as text, and the group's name below the title, unless that's the same as the sender.
 - **A thread** is one app, or one conversation, or one card, depending on "Stacks inside". Threads are sorted by their newest card, and cards inside newest first.
 - **Ongoing** notifications are in a list of their own.
+- **Calls that ring** are in another list of their own. They don't count as cards of the stack, and can't be cleared. A call without a text says "Incoming call".
+- **A call has three moments**, and each one is reported by itself: it begins to ring, something about it changes (such as the caller's name, or that it's silenced now), and it stops. It also stops when its notification goes, or turns into one for a call that was answered. Then it doesn't pop up again.
+- **A call rings on after a break**: if the phone connects in the middle of it, it shows. If the connection breaks while it rings, it goes at once, because nobody could say when it stops.
 - **Cards without a title and text** never show.
 - **Summaries**: Android puts a summary above bundled notifications ("3 new messages"). It repeats what they say, so it's hidden. If it comes alone, wait **700 ms** for the others, and only then show it. Clearing the last notification also clears its summary on the phone.
 - **What pops up**: only something new. An update pops up only if its text changed, it isn't a chat and the app didn't ask for silence. Never for things that were already on the phone when it connected, for ongoing ones, or for ones that were silent on the phone.
@@ -654,6 +665,8 @@ Decides for every notification: show it, pop it up, play a sound, clear it.
 4. Comes through quiet time: a rule "Pop up, even in quiet time", an app marked Important, an allowed person in the title, an allowed word in the title or text.
 5. Pops up if pop-ups are on, the app's pop-ups are on, it isn't held back and no rule says "No pop-up". The rule "Pop up, even in quiet time" wins over all of these.
 6. Sound only with a pop-up, and only if sounds are on for everything and for this app. Unless a rule says "Play the sound", which works without a pop-up. Never in quiet time, if it doesn't come through.
+
+**Calls that ring** are decided separately, because they have their own settings: shown if calls are on, the app isn't hidden and pop-ups are on for everything and for the app. "Show ongoing ones" doesn't matter. In quiet time only with the setting for it, or if the app, a rule or the caller's name lets it through. The ringtone only plays with the pop-up. What quiet time holds back isn't counted, because the missed call is. When the text is hidden, a call still says that it's one: "Incoming call", and with "Only the app" not who it is.
 
 - Words are compared without looking at upper and lower case, anywhere in the title, group name or text.
 - A rule without an app and without words does nothing, because it's still being written.
@@ -699,6 +712,8 @@ It doesn't stand alone directly after a letter or digit (except G, for "G-482913
 | Text | 14, line height 19, up to 4 lines |
 | "2 more" | 12, secondary color, 2 below |
 | Copy button | "Copy 123456", 13 bold, 7 below, text plus 28 wide and 10 high, fully round, in the control color. After a click it says "Copied" for 1.3 s, or "Try again" for 2.5 s. It keeps its width, so nothing moves. |
+| Buttons of a call | 9 below, next to each other with 8 between, together as wide as the text. 14 higher than their text, 13 bold, fully round. Decline is `0xFFD70015` with white text and the icon `E778`, Silence has the control color and the icon `E74F`. The icons have size 13, in 21 of space. |
+| Buttons of a call, after a click | "Declining…" and "Silencing…" until the phone has done it, then "Silenced". These can't be pressed, and have the control color and secondary text. If the phone hasn't declined after 4 s, "Try again". Without a way to decline, only Silence shows, as wide as both. |
 
 - App icon: corners 10. Photo: a circle, with the app icon as an 18 × 18 badge, corners 5. The badge reaches 3 beyond the photo on the right and 2 below.
 - No icon yet: the app's first letter, 18 bold, on a square with corners 10 in the control color.
@@ -789,6 +804,7 @@ A heading without a thread, such as "Ongoing", only has the name.
 |---|---|
 | × on a card | Clear |
 | Copy button | Copy 123456, then Copied or Try again |
+| Buttons of a call | Decline or Try again, Silence. Not there while they can't be pressed. |
 | "Show less" in both places | Show less |
 | × on a heading, and once it asks | Clear these, then Clear on phone too |
 | × above the list, and once it asks | Clear all, then Clear on phone too |
@@ -880,6 +896,7 @@ A second layered window, always on top, that never takes the keyboard from the a
 - Time runs in steps of 0.25 seconds. It stands still while the pointer is on one or one is pressed.
 - A conversation replaces its own pop-up instead of adding another. Beyond the most that may show, the oldest goes.
 - When a notification is cleared on the phone, its pop-up goes too.
+- A call has no time, so it stays until it stops ringing. Calls come first, and never fall out because of the most that may show. Swiping one away only hides it here, and it goes on ringing on the phone.
 - The button for a one-time code copies exactly the code it shows. Its pop-up then stays for 1.3 s, so that "Copied" can be read. If copying failed, it stays as long as it would have anyway.
 - It's hidden, and its memory freed, once the last one has left.
 
@@ -938,6 +955,7 @@ A normal window, 880 × 660 inside, at least 640 × 580, in the middle of the sc
 | Animation | `E768` | `0xFFD9377E` |
 | Pop-ups | `E8BD` | `0xFFD93A32` |
 | Sound | `E767` | `0xFFC85A00` |
+| Calls | `E717` | `0xFF248A3D` |
 | Quiet time | `E708` | `0xFF4B49B8` |
 | Apps | `E71D` | `0xFF23813C` |
 | Rules | `E71C` | `0xFF0E7C86` |
@@ -952,7 +970,8 @@ Bold names below are headings. Everything else is a row, in this order.
 - Status: the dot is in the good color when connected, secondary when waiting, attention for a problem. Note: "New notifications pop up on this PC.", "Quiet time is on, so nothing pops up." or "Pop-ups are turned off."
 - Switches: Pop-ups. Do not disturb, with the note "Nothing pops up until you turn this off." Sound.
 - **Try it**: buttons "Show a test pop-up" and "Show three".
-- **Phone**: text field "Name" with the phone's name in it. Note: "Leave it empty for its own name, Google Pixel 9." It shows once a phone has connected, also while that phone is away. Each letter changes the status above at once, and the tooltip next to the clock when the settings are saved. If another phone connects meanwhile, the field takes over that phone's name. Below, buttons "Pair a phone" and "Show the widget", then the version: "XNOTIX 1.1.0, made in Rust." While there's a newer version, a link right below the status: "XNOTIX 1.2.0 is here", with the note "Click to see what's new."
+- **Phone**: text field "Name" with the phone's name in it. Note: "Leave it empty for its own name, Google Pixel 9." It shows once a phone has connected, also while that phone is away. Each letter changes the status above at once, and the tooltip next to the clock when the settings are saved. If another phone connects meanwhile, the field takes over that phone's name. Below, buttons "Pair a phone" and "Show the widget", then the version: "XNOTIX 1.1.0, made in Rust." While there's a newer version, a link right below the status: "XNOTIX 1.2.4 is here", with the note "Click to see what's new."
+- **An app that's too old**: if the connected phone has an app before 1.2.4, or doesn't say its version, a row with a dot in the warning color says "The phone app is too old for calls", "Install XNOTIX 1.2.4 or newer on your phone too." It stands above "Pair a phone", and as the first row of the page Calls. Both parts update separately, so without it nobody could tell why calls come without buttons.
 
 **Pop-up position**
 
@@ -994,6 +1013,13 @@ The tints: Blue `0A84FF`, Indigo `5E5CE6`, Purple `BF5AF2`, Pink `FF375F`, Red `
 - **Sound**: menu "Sound", with the names without ".wav" and "Windows ", and the note "The sounds that come with Windows." Button "Play".
 - **Many messages at once**: slider "Wait before the next sound", 0 to 120 seconds in steps of 5, where 0 is "don't wait". Note: "So a busy group chat makes one sound instead of ten."
 
+**Calls**
+
+- Switch "Show calls while they ring". Note: "With buttons to decline the call or to silence the phone. To answer and talk, pick up the phone." Button "Show an example".
+- **Ringtone**: switch "Ring on this PC too". With it on, menu "Sound" with Windows' own ringtones and alarms, such as "Ring 05", and the note "The ringtones that come with Windows."
+- **Quiet time**: switch "Show calls then too". Note: "Calls from the people on the Quiet time page always come through."
+- With the first switch off, the other two groups don't show.
+
 **Quiet time**
 
 - Switches "Do not disturb now" and "Every day at set times". With the second one on: menus "From" and "To" with the 48 half hours of a day, and the days, "Starts on", Sunday to Saturday.
@@ -1032,8 +1058,8 @@ The tints: Blue `0A84FF`, Indigo `5E5CE6`, Purple `BF5AF2`, Pink `FF375F`, Red `
 | Nothing known yet | You have XNOTIX 1.1.0 / "Last checked: 2h ago" or "Nobody has looked for a newer one yet." | Secondary |
 | Looking | Looking for a new version… / Asking xeroxviper.tech. | Secondary |
 | Nothing newer | You have the newest version / XNOTIX 1.1.0. Last checked: now | Good |
-| A newer one | XNOTIX 1.2.0 is here / You have 1.1.0. The new one is 3.8 MB. | Accent |
-| Getting it | A progress row: Getting XNOTIX 1.2.0 / 36% of 3.8 MB | |
+| A newer one | XNOTIX 1.2.4 is here / You have 1.1.0. The new one is 3.8 MB. | Accent |
+| Getting it | A progress row: Getting XNOTIX 1.2.4 / 36% of 3.8 MB | |
 | Starting it | Starting the update… / The widget closes for a moment and comes back. | Secondary |
 | A problem | That didn't work / You still have version 1.1.0. With "Try again" and the reason below (3.24). | Attention |
 
@@ -1065,6 +1091,17 @@ This part owns the settings, store, server and windows, and handles every Window
 5. Play the sound, unless the last one was less than the set time ago.
 6. No pop-up if the widget is visible and kept on top, because it's already in view.
 
+**When a call rings**
+
+1. Ask 3.11. Nothing happens here during a presentation, or in a full-screen app if that isn't allowed. The call is still in the widget.
+2. Play the ringtone again and again, if that's wanted and the user isn't away. Windows plays one sound at a time, so nothing else makes a sound meanwhile.
+3. If the widget is visible and kept on top, scroll it to the top, where the call is. Otherwise show the pop-up, also while the PC is locked: the call may still ring when the user is back.
+4. A click on a button goes to the phone (4.3), and the button says so at once. What it says next comes from the phone, never from a guess.
+5. The ringtone ends with either button, when the pop-up is swiped away, and when the call stops ringing.
+6. When a call is over, forget which button was pressed. The next call can have the same key.
+
+A call has no menu, and clicking its card does nothing.
+
 **Pop-ups the widget makes itself.** Clicking one opens the widget.
 
 | When | Text | Stays |
@@ -1072,8 +1109,9 @@ This part owns the settings, store, server and windows, and handles every Window
 | Test pop-ups, in turn | Messages, Sam: "Dinner at 7? 🍕😀 I found a new place near the station ❤️" | As set, or 6 s if that's "until closed" |
 | | Calendar, Project review: "Today, 4:00 – 4:30 PM 📅" | |
 | | Mail, Your parcel arrives tomorrow 📦: "The driver will call before delivery." | |
+| Example of a call | Phone, Sam: "Incoming call", with both buttons. Decline ends it, Silence only says so. | 20 s |
 | Quiet time ends | While it was quiet: "3 notifications arrived. Click to see them." or "1 notification arrived. Click to see it." With 🌙 as its picture | At least 10 s |
-| There's a newer version, once for each | XNOTIX 1.2.0 is here: "Click to see what's new." With ✨ as its picture. This one opens the Updates page. It waits until quiet time, a game or a presentation is over. | At least 10 s |
+| There's a newer version, once for each | XNOTIX 1.2.4 is here: "Click to see what's new." With ✨ as its picture. This one opens the Updates page. It waits until quiet time, a game or a presentation is over. | At least 10 s |
 | Wrong code or old app, once, if the widget isn't empty | The title from 3.15: "Open the widget's menu and choose Pair a phone." or "Install XNOTIX there. It replaces Phone Notify." | At least 10 s |
 
 **Timers**
@@ -1085,13 +1123,14 @@ This part owns the settings, store, server and windows, and handles every Window
 | Summaries | 700 ms | See 3.10 |
 | Pop-up countdown | 250 ms | |
 | "Clear" question | 4 s | Goes back to × |
+| Button of a call | 4 s | The phone hasn't done it, so it can be pressed again |
 | Save | 600 ms after the last change | |
 | Test pop-up | 350 ms | |
 | While a menu is open | 15 ms | Windows runs its own loop then, so this keeps things moving |
 
 **Menu of a card**: Copy text · Remind me in 10 minutes · Remind me in 1 hour · Remind me this evening (18:00, or the next day after that) · Remind me tomorrow morning (08:00, or the same day before that) · No pop-ups from {app} · Settings for {app} · Control center · Clear (or "Clear all of these" for a stack). On the closed stack with everything, a reminder is only for the top card.
 
-**Menu of the icon next to the clock**, and of the widget where there's no card: Hide or Show widget · Control center · Do not disturb ✓ · Keep on top ✓ · Lock position ✓ · Pair a phone · Quit. While there's a newer version, it starts with "Update to 1.2.0", which opens the Updates page.
+**Menu of the icon next to the clock**, and of the widget where there's no card: Hide or Show widget · Control center · Do not disturb ✓ · Keep on top ✓ · Lock position ✓ · Pair a phone · Quit. While there's a newer version, it starts with "Update to 1.2.4", which opens the Updates page.
 
 **Tooltip of that icon**: "XNOTIX", and on the second line the status. When Explorer restarts (the message `TaskbarCreated`), add the icon again.
 
@@ -1436,7 +1475,7 @@ All are JSON with a `type`. Both sides ignore types and fields they don't know, 
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `hello` | `device`, `test` | `device` is the phone's name, such as "Google Pixel 9". With `test` the phone only checks the pairing and leaves. |
+| `hello` | `device`, `version`, `test` | `device` is the phone's name, such as "Google Pixel 9". `version` is the app's version. Apps before 1.2.4 don't send it. With `test` the phone only checks the pairing and leaves. |
 | `sync` | `keys` | Everything that's on the phone now. The widget removes the rest. Sent first after every connection. |
 | `icon` | `pkg`, `png` | An app's icon, 96 × 96, PNG as base64, once per connection, before its first notification |
 | `posted` | see below | A new or changed notification |
@@ -1460,6 +1499,7 @@ All are JSON with a `type`. Both sides ignore types and fields they don't know, 
 | `thread` | Chats only: the same for every notification of that conversation |
 | `conversation` | Group chats: the name |
 | `photo` | Chats: a picture of the person or group, 96 × 96 PNG as base64 |
+| `call` | Only while a call rings: `decline`, whether the phone can decline it, and `silenced`, whether it's quiet now. These have a `photo` too, if there is one. |
 
 **From the PC**
 
@@ -1468,6 +1508,7 @@ All are JSON with a `type`. Both sides ignore types and fields they don't know, 
 | `welcome` | `name` | The PC's name, for the phone's screen |
 | `pong` | | |
 | `dismiss` | `keys` | The user cleared these, so clear them on the phone |
+| `call` | `key`, `action` | `decline` or `silence` the call with this notification, if it still rings |
 
 ## 4.4 Finding each other
 
@@ -1499,7 +1540,7 @@ Both programs ask the same website, at its address followed by `/api/updates/xno
 
 | Value | |
 |---|---|
-| `version` | Numbers with dots, such as 1.2.0 |
+| `version` | Numbers with dots, such as 1.2.4 |
 | `notes` | What's new, in Markdown. Show it as plain text: without the signs for bold and code, of links only the words, and nothing from the first table on. |
 | `file` | `size` in bytes, `sha256`, and `url`, where the file is. That address may lead to another one. |
 | `released`, `page` | The day, and the page about it. Neither program needs them. |
@@ -1523,6 +1564,7 @@ One Kotlin file for each job. Build them in this order:
 | 5.7 | `MainActivity`, `Ui`, `LinkStatus` | The page |
 | 5.8 | `ScanActivity` | The scanner |
 | 5.11 | `Updates` | Looking for new versions, and installing them |
+| 5.12 | `Calls`, `Silencer` | Calls that ring |
 
 ## 5.1 The manifest and resources
 
@@ -1530,9 +1572,10 @@ One Kotlin file for each job. Build them in this order:
 |---|---|
 | Package, name | `app.xnotix`, "XNOTIX" |
 | Android versions | API 29 to 36 |
-| Version | Name 1.1.0, code 11. **Raise the code for every version you hand out.** |
-| Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera, and for updates `REQUEST_INSTALL_PACKAGES` and `POST_NOTIFICATIONS` (5.11). None is needed for one-time codes (5.7). |
+| Version | Name 1.2.4, code 16. **Raise the code for every version you hand out.** |
+| Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera, and for updates `REQUEST_INSTALL_PACKAGES` and `POST_NOTIFICATIONS` (5.11), for calls `ANSWER_PHONE_CALLS` and `VIBRATE` (5.12). None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
+| Phone calls | `android.hardware.telephony`, not required, because tablets can use the app too |
 | Companion devices | `android.software.companion_device_setup`, not required. Declares what the step for one-time codes uses. |
 | `queries` | Apps with a main activity, so it can look up the names and icons of other apps |
 | Backup | Off, because the pairing belongs to this phone |
@@ -1568,6 +1611,7 @@ One Kotlin file for each job. Build them in this order:
 | Link | Two open links of a chain, leaning to the top right, hooked into each other in the middle. Their round ends have a radius of 4. |
 | Key | A ring of radius 4 around (8, 15.5). From its top right a line from (11, 12.5) to (19.5, 4), with two short teeth to the bottom right. |
 | Battery | A box 15 × 8 with corners 2, from (3, 8). A line 2 high at 21, for its tip. Three lines 1 high inside, at 6.5, 10 and 13.5. |
+| Call | The outline of a telephone receiver, leaning from the top left to the bottom right, from (4.5, 4.5) to (19.5, 19.5) |
 | Search | A circle of radius 6 around (10.5, 10.5), and a line from (15, 15) to (19.5, 19.5) |
 | Warning | A circle of radius 8.5 around (12, 12), in it a line from 7 to 13 and a dot at 17 |
 | No Wi-Fi | Two arcs, 12 and 7 in radius, with a dot at (12, 18), crossed by a line from (4, 4) to (20, 20). The arcs stop where the line crosses. |
@@ -1583,7 +1627,7 @@ The bell from the table is only used on the app's page.
 A `NotificationListenerService`. Android starts it once the user allows notification access, and calls it for every change.
 
 - **Text**: the big text, or the lines joined with line breaks, or the short text, whichever is there first.
-- **Leaves out** this app's own notifications, and the empty headers Android adds when it groups by itself (flag `0x400`).
+- **Leaves out** this app's own notifications, and the empty headers Android adds when it groups by itself (flag `0x400`). Also Android's "… is displaying over other apps", which caller ID apps such as Truecaller cause with every call. It comes from the app `android`, and its channel's id starts with `com.android.server.wm.AlertWindowNotification`, so this works in every language.
 - **Use the group the app chose** (`notification.group`, together with the user and the app's id), not `sbn.groupKey`. When Android regroups by itself, `groupKey` no longer fits. Without a group, use the notification's key.
 - **`alert`** is true if its importance is at least "default" and it gets through the phone's "do not disturb".
 - **Chats**: read `EXTRA_MESSAGES`. For each message, the sender is the person's name, or the older "sender" text. Leave out messages without text, and your own replies. Those have no sender, or the same person as `EXTRA_MESSAGING_PERSON`. Keep the last 25.
@@ -1691,6 +1735,7 @@ While it's looking, two rings spread from the disc: to 1.75 times its size, from
 | Stay connected | link, `0xFF5856D6` | An accessibility service keeps the app running, then Android leaves the connection alone | Our own explanation first, then Accessibility |
 | Run while the phone sleeps | battery, `0xFF23813C` | Android may pause the app when the screen is off, then No battery limit | Android's question about battery limits |
 | Show one-time codes | key, `0xFF0E7C86` | Android hides messages with codes from this app, then Messages with codes show on your PC | Our own explanation first, then Android's question |
+| Decline calls | receiver, `0xFFC85A00` | Some phones need this before your PC can decline, then Your PC can decline a call that's ringing | Our own explanation first, then Android's question |
 
 A few phones leave out single settings pages. Then open Settings itself.
 
@@ -1718,6 +1763,14 @@ A few phones leave out single settings pages. Then open Settings itself.
 > Android allows this for apps that are linked with a device. It doesn't offer PCs there, so choose your own Wi-Fi on the next screen. Nothing about your Wi-Fi changes.
 
 Title "Show one-time codes", buttons "Continue" and "Not now". Once it's on, tapping the step says: "Messages with one-time codes show on your PC. If you turn this off, Android hides their text from XNOTIX again." with "Keep it on" and "Turn off", which removes the link. If Android refuses to ask at all: "That didn't work", "Android couldn't link the app. Check that Wi-Fi is on, then try again."
+
+**Decline calls** only shows on devices that can make phone calls. It's optional, because many phone apps don't need it (5.12). The explanation, with "Continue" and "Not now":
+
+> When a call comes in, your PC shows who's calling. With many apps it can also decline the call already. If the button Decline is missing on your PC, turn this on.
+>
+> Android calls this permission "make and manage phone calls". XNOTIX uses it only to decline a call that's ringing, and only when you press Decline. It never calls anyone and can't hear your calls.
+
+After two times no, Android doesn't ask any more but says no by itself at once. So if the answer takes less than 0.4 s, open the app's info instead. Once it's on, tapping the step says: "When a call comes in, your PC shows it with a button to decline it. To turn this off, take the Phone permission back in the app's info." with "Keep it on" and "App info".
 
 **The PC card**
 
@@ -1795,7 +1848,7 @@ The answers are "Yes, once a day" and "Not now". After the yes, Android 13 and n
 
 **When it looks**: with the checks from 5.5, when the last answer is older than 24 hours, and when the page opens. After a problem, not for 30 minutes. At the end of the page is the version, and "Check for updates" for looking right now.
 
-**A new version** shows in two places: in a notification, once for each version ("XNOTIX 1.2.0 is here", "Tap to see what's new."), and as a card below the status: its name, the two sizes and versions, what's new in at most 8 lines, and the button "Update".
+**A new version** shows in two places: in a notification, once for each version ("XNOTIX 1.2.4 is here", "Tap to see what's new."), and as a card below the status: its name, the two sizes and versions, what's new in at most 8 lines, and the button "Update".
 
 **Installing**
 
@@ -1803,7 +1856,7 @@ The answers are "Yes, once a day" and "Not now". After the yes, Android 13 and n
 2. Open a session of Android's `PackageInstaller` with the app's own id and the size. With the id set, Android refuses any other app.
 3. Write the file straight into the session while it arrives, and compute its SHA-256. If it's larger than announced or the SHA-256 is another one, throw the session away.
 4. Hand it over. Android asks "Update this app?" in its own window. It only replaces an app with one that's signed with the same key, and never with an older one. So there's no signature to check here.
-5. Android ends the app while it replaces it. That looks like a crash, so the card says before it: "Android asks you now. The app closes while it updates." Afterwards the new version shows the notification "XNOTIX is now version 1.2.0", "Your notifications keep going to your PC."
+5. Android ends the app while it replaces it. That looks like a crash, so the card says before it: "Android asks you now. The app closes while it updates." Afterwards the new version shows the notification "XNOTIX is now version 1.2.4", "Your notifications keep going to your PC."
 
 Android tells about its question and the result through a receiver that only the app itself and the system can reach. The result of a success reaches nobody, because the old app is gone by then. So the new one listens for `MY_PACKAGE_REPLACED`.
 
@@ -1820,6 +1873,50 @@ The access to notifications, the accessibility service, the battery limit and th
 | The user says no to Android's question | Nothing. The card goes back to how it was. |
 
 **Done when** the last part of 7.6 works.
+
+---
+
+## 5.12 Calls
+
+**What's a call that rings?** Only its notification says so. There are two kinds:
+
+- **Newer apps** use Android's own style for calls. It says whether the call is coming in or already going on, who's calling, and how to decline.
+- **Samsung's phone app says "ongoing" while a call still comes in**, and offers only one button, "Hang up". So believe "incoming" from every app, but "ongoing" and "screening" only from apps that aren't the phone app. Google's phone app says it right, so a virtual phone never shows this mistake.
+- **Other apps** only say that the notification is about a call, if anything. Then Android's sound mode tells the rest, together with where the notification comes from. "From the phone app" below means: it's ongoing, and its app is the phone's standard phone app or Samsung's separate app for calls, whose id ends in `.incallui`.
+
+| Sound mode | It rings if |
+|---|---|
+| Ringtone | The notification is about a call, or comes from the phone app, or is ongoing, may cover the screen and isn't an alarm |
+| Normal | Nobody has answered it yet, and: from the phone app, it's a silent call (below). From any other app, it's about a call and may cover the screen |
+| In a call, in communication | Never. Remember it as answered until its notification goes, because right after a call the mode is normal again |
+| Any other | Never |
+
+**A silent call:** on vibrate or silent, Android leaves the mode at normal while the phone rings. So a notification from the phone app counts as ringing then too, but only between 1.5 s and 2 min after it first showed. The wait is needed because a call that somebody makes on the phone also begins in the normal mode, and because with sound the mode can take up to a second to change. Look again after 1.5 s and after 2 min, since nothing else may happen then. A phone app can also keep other notifications there, so it must come from Samsung's app for calls, be about a call, or have at least two buttons. During the first 1.5 s nobody can say what it is, so don't send it to the PC yet. Send it as soon as the mode changes or the time is over. Otherwise the PC shows an ordinary card first, and the ringing call only after it.
+
+The notification doesn't always change when the ringing ends. So listen for changes of the sound mode too (Android 12 and newer), and send the notification again if the answer is different now.
+
+**Alerts**: a call counts as one, however important its notification is, unless the phone's "do not disturb" holds it back.
+
+**Decline**
+
+1. Use the app's own way, if its notification has one. It needs no permission, and works for calls in other apps too.
+2. Otherwise end the call with Android's `TelecomManager`, if the user allowed it (5.7). Not during another call, because Android could end that one.
+3. Otherwise press the phone app's own "Hang up", if it has that instead (Samsung).
+4. Otherwise say to the PC that declining isn't possible. Then there's no button.
+
+Look first whether the call still rings. If it was answered a moment ago, "decline" must not end it.
+
+**Silence** is harder than it looks. Only the phone app may tell Android to stop the ringtone.
+
+- **Don't use the listener's hint** for turning off call effects. Android takes it, but the phone's own ringtone plays on.
+- Mute the volume of ringtones instead. An app that reads notifications may do that. Only if the phone isn't on silent or vibrate already.
+- A vibration ends when another one of the same kind begins. So begin one for a ringtone that has no strength and repeats, and end it after 0.3 s.
+- Unmute 1 s after the call stops ringing, because the ringtone can end a little later than the notification.
+- **The volume stays muted if the app ends.** A phone that never rings again would be the worst mistake this app could make. So save that it's muted before muting, and unmute whenever the notification service starts or stops.
+- If the user changes between sound, vibrate and silent meanwhile, leave it the way they want it.
+- Tell the PC "silenced" only once it's really quiet.
+
+**Done when** the tests in 7.3 pass, also the one where the app crashes in the middle.
 
 ---
 
@@ -1847,7 +1944,7 @@ To update, click **Install it** on the Updates page of the control center, or st
 
 1. Copy the APK to the phone and open it. Allow installing from that source if Android asks.
 2. Open XNOTIX, tap **Scan QR code** and point it at the widget.
-3. Turn on the setup steps. **Show one-time codes** is there on Android 15 and newer, and is up to you, like **Look for updates**.
+3. Turn on the setup steps. **Show one-time codes** is there on Android 15 and newer, and is up to you, like **Decline calls** and **Look for updates**.
 4. If Android says a setting is **restricted** (Android 13 and newer, for apps that aren't from a store): open the app's info, tap the three dots at the top, choose **Allow restricted settings**, and try again.
 5. On Samsung, Xiaomi, Oppo and similar phones, also allow it to run in the background in their own battery settings.
 
@@ -1868,6 +1965,7 @@ After **Force stop**, Android turns the accessibility service off. It has to be 
 | Say | Adds a message to a chat and sends the whole chat again, like real chat apps do |
 | Remove | Takes a notification away, as if it was cleared on the phone |
 | Drop | Loses the connection without saying goodbye |
+| Call | Lets the phone ring. Answer picks up there, Miss ends it. |
 | Showing | Says what's left, to check that clearing arrived |
 
 It answers every `dismiss` with `removed`, and can be told not to, to try out a missed "clear".
@@ -1932,7 +2030,13 @@ Check everything in light and in dark.
 - [ ] Put the pop-ups in all nine places, with other distances and another width: the stack doesn't move by a pixel. Then the same with the stack: the pop-up doesn't move.
 - [ ] Stack in the bottom row: it opens upwards, and its lowest card stays where it is. In the middle row it stays centered. With more cards than fit, it scrolls.
 - [ ] Drag the stack from the bottom row: it stays under the pointer, and is there again after a restart.
-- [ ] All 13 control center pages open, and each change shows at once.
+- [ ] A call: a pop-up with both buttons that stays until it stops ringing, also when other notifications arrive. Decline and Silence reach the phone.
+- [ ] Decline one call, then get another: its button says "Decline", not "Try again".
+- [ ] A phone that doesn't react to Decline: "Declining…", and after 4 seconds "Try again".
+- [ ] Answer on the phone: the pop-up goes, and the call is under "Ongoing".
+- [ ] A call with the widget kept on top: it's the first card there, and there's no pop-up. With a closed stack, it's above it.
+- [ ] Lose the connection while it rings: the call goes. Connect again: it's back, if it still rings.
+- [ ] All 14 control center pages open, and each change shows at once.
 - [ ] Everything works with the keyboard alone.
 - [ ] Windows' animation effects off: nothing moves, everything still works.
 - [ ] Quit: the process is gone at once and there's no error in Windows' event log.
@@ -1962,6 +2066,22 @@ Measured on a virtual Android 17 phone (API 37). The times are what to aim for.
 | Step is on | The code and its button |
 | After an update of the app, and after a restart of the phone | Still the code and its button |
 | Step turned off again | Hidden again |
+
+This was tried on a virtual phone with Android 17.
+
+**Calls.** A virtual phone can be called with `adb emu gsm call` and a number, and `adb emu gsm cancel` ends it. Start it with `-no-audio`, or it rings through your speakers. `dumpsys audio` says whether ringtones are muted, and `dumpsys vibrator_manager` whether it vibrates.
+
+| What | Expected |
+|---|---|
+| It rings | Shows on the PC with both buttons, with the step **Decline calls** off |
+| Silence | Ringtones are muted, the vibration ends, and the call goes on |
+| The silenced call ends | 1 s later ringtones are as loud as before |
+| The app crashes while it's silenced | Ringtones are back at once, and the PC offers Silence again |
+| Decline | The call ends on the phone |
+| Answer on the phone | Gone from the top, now under "Ongoing" |
+| Phone on vibrate, then Silence | The vibration ends, and the phone is still on vibrate after the call |
+| A phone app without the newer style, step off | Only Silence. For this test, let a copy of the app overlook what the notification says about the call. |
+| The same with the step on | Both buttons, and both work |
 
 This was tried on a virtual phone with Android 17.
 
@@ -2083,11 +2203,18 @@ Each of these really happened while building it, or was found while testing.
 29. **A button without an answer looks broken.** The code was copied, but nothing on the card said so. And when another program was using the clipboard, nothing was copied and nothing said that either.
 30. **Tests of the clipboard** overwrite what the user has copied. Run them in a window station of their own, which has its own clipboard.
 
+**Calls**
+
+31. **Android said yes, and the phone rang on.** The hint for turning off call effects was accepted and showed in every status, but it only reaches the ringtones of other apps. Check what should have stopped, not whether the request was accepted.
+32. **The second call began with "Try again"**, because the widget still knew about the button pressed for the first one. Both had the same key. Test everything twice in a row.
+
 ---
 
 # Part 9. What isn't built yet
 
 - Answering messages from the PC.
+- Answering calls on the PC, with its microphone and speakers. Android doesn't allow that to normal apps, so it's planned as a separate, experimental version.
+- Tests of calls on real phones of different makers, and with calling apps other than the phone app.
 - A signed setup program. Until then, Windows warns on other PCs before it starts. What's needed for a free signature is in 3.23.
 - Updates of the phone app without Android's question. Only apps from a store can do that everywhere.
 - Tests of the step for one-time codes on real phones of different makers.

@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.Icon
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Base64
@@ -19,9 +20,11 @@ import java.io.ByteArrayOutputStream
 /** Android starts this once the user allows notification access, and calls it for every change. */
 class PhoneNotificationService : NotificationListenerService() {
     private var link: PcLink? = null
+    private var calls: Calls? = null
 
     override fun onListenerConnected() {
         current = this
+        if (calls == null) calls = Calls(this) { link?.send(describe(it, currentRanking)) }
         if (link == null) link = PcLink(this)
     }
 
@@ -36,19 +39,28 @@ class PhoneNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
-        if (sbn.isWanted) link?.send(describe(sbn, rankingMap))
+        if (sbn.isWanted && calls?.holdBack(sbn) != true) link?.send(describe(sbn, rankingMap))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        calls?.gone(sbn.key)
         if (sbn.packageName != packageName) link?.send(JSONObject().put("type", "removed").put("key", sbn.key))
     }
 
     fun describeAllShowing(): List<JSONObject> {
         val rankingMap = currentRanking
         return activeNotifications.orEmpty()
-            .filter { it.isWanted }
+            .filter { it.isWanted && calls?.holdBack(it) != true }
             .sortedBy { it.postTime }
             .map { describe(it, rankingMap) }
+    }
+
+    /** The PC's answer to a call that rings. */
+    fun answerCall(key: String, action: String) {
+        when (action) {
+            "decline" -> calls?.decline(key)
+            "silence" -> calls?.silence(key)
+        }
     }
 
     /** The app's icon as a full square, so the PC can round the corners itself. */
@@ -68,18 +80,19 @@ class PhoneNotificationService : NotificationListenerService() {
             ?: extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.takeIf { it.isNotEmpty() }?.joinToString("\n")
             ?: extras.getCharSequence(Notification.EXTRA_TEXT)
         val messages = ChatMessage.allIn(notification)
+        val call = calls?.describe(sbn)
         val ranking = Ranking()
         val ranked = rankingMap?.getRanking(sbn.key, ranking) == true
-        // Matches what makes a sound or pops up on the phone, including Do Not Disturb.
+        // Matches what makes a sound or pops up on the phone, including Do Not Disturb. A call rings by itself.
         val alerts = !ranked ||
-            (ranking.importance >= NotificationManager.IMPORTANCE_DEFAULT && ranking.matchesInterruptionFilter())
+            ((call != null || ranking.importance >= NotificationManager.IMPORTANCE_DEFAULT) && ranking.matchesInterruptionFilter())
 
         return JSONObject()
             .put("type", "posted")
             .put("key", sbn.key)
             .put("pkg", sbn.packageName)
             .put("app", appName(sbn.packageName))
-            .put("title", extras.getCharSequence(Notification.EXTRA_TITLE).limitedTo(200))
+            .put("title", (extras.getCharSequence(Notification.EXTRA_TITLE) ?: calls?.callerName(notification)).limitedTo(200))
             .put("text", text.limitedTo(2000))
             .put("time", sbn.postTime)
             .put("group", groupOf(sbn))
@@ -89,6 +102,10 @@ class PhoneNotificationService : NotificationListenerService() {
             .put("alert", alerts)
             .put("alertOnce", notification.has(Notification.FLAG_ONLY_ALERT_ONCE))
             .apply {
+                if (call != null) {
+                    put("call", call)
+                    put("photo", squarePhoto(calls?.callerPhoto(notification)))
+                }
                 if (messages.isEmpty()) return@apply
                 put("messages", JSONArray(messages.map { it.toJson() }))
                 // The same conversation keeps its id, even if the app uses a new notification for it.
@@ -106,8 +123,11 @@ class PhoneNotificationService : NotificationListenerService() {
         sbn.notification.group?.let { "${sbn.user}|${sbn.packageName}|$it" } ?: sbn.key
 
     /** The picture of the person or group chat, if the app shares one. */
-    private fun photoOf(notification: Notification, messages: List<ChatMessage>): String? {
-        val photo = notification.getLargeIcon() ?: messages.last().photo ?: return null
+    private fun photoOf(notification: Notification, messages: List<ChatMessage>): String? =
+        squarePhoto(notification.getLargeIcon() ?: messages.last().photo)
+
+    private fun squarePhoto(photo: Icon?): String? {
+        if (photo == null) return null
         // The picture can belong to an app that doesn't let others read it.
         return runCatching { photo.loadDrawable(this)?.let(::squarePng) }.getOrNull()
     }
@@ -126,9 +146,11 @@ class PhoneNotificationService : NotificationListenerService() {
         return Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
     }
 
-    /** Everything except this app and the empty headers that Android adds when it groups by itself. */
+    /** Everything except this app, and what Android only adds for the phone itself. */
     private val StatusBarNotification.isWanted: Boolean
-        get() = packageName != this@PhoneNotificationService.packageName && !notification.has(FLAG_AUTOGROUP_SUMMARY)
+        get() = packageName != this@PhoneNotificationService.packageName &&
+            !notification.has(FLAG_AUTOGROUP_SUMMARY) && // An empty header, when Android groups by itself.
+            !(packageName == "android" && notification.channelId.orEmpty().startsWith(OVERLAY_CHANNEL))
 
     private fun appName(pkg: String): String = try {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
@@ -139,6 +161,8 @@ class PhoneNotificationService : NotificationListenerService() {
     private fun stopLink() {
         link?.stop()
         link = null
+        calls?.stop()
+        calls = null
         current = null
     }
 
@@ -154,6 +178,12 @@ class PhoneNotificationService : NotificationListenerService() {
 
         // Notification.FLAG_AUTOGROUP_SUMMARY, which Android sets but doesn't list for apps.
         private const val FLAG_AUTOGROUP_SUMMARY = 0x400
+
+        /**
+         * Android says "… is displaying over other apps" while an app draws over the phone's screen. Caller ID apps
+         * do that for every call. The name of the app follows after this.
+         */
+        private const val OVERLAY_CHANNEL = "com.android.server.wm.AlertWindowNotification"
 
         private var current: PhoneNotificationService? = null
 
