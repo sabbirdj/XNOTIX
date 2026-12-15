@@ -1,5 +1,5 @@
-# Builds the phone app as dist\XNOTIX.apk, with the Android SDK tools and the Java and Kotlin that
-# come with Android Studio. Needs no Gradle and downloads nothing.
+# Builds the phone app as dist\XNOTIX.apk, and its add-ons next to it, with the Android SDK tools and the Java
+# and Kotlin that come with Android Studio. Needs no Gradle and downloads nothing.
 #
 #   powershell -ExecutionPolicy Bypass -File android\build.ps1
 #
@@ -113,6 +113,47 @@ Invoke-Step 'Signing' {
 }
 # Only for updating over a cable, and nobody needs it.
 Remove-Item -LiteralPath "$apk.idsig" -ErrorAction SilentlyContinue
+
+# The add-ons in addons, like the one for Truecaller. They aren't apps of their own: XNOTIX installs them into itself
+# (see AddOns.kt). Android only takes one with the same signature and version, so they're always built together.
+$android = 'http://schemas.android.com/apk/res/android'
+$manifest = ([xml](Get-Content -LiteralPath "$main\AndroidManifest.xml" -Raw)).manifest
+foreach ($addOn in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'addons') -Directory -ErrorAction SilentlyContinue) {
+    $name = $addOn.Name
+    $work = Join-Path $build "addon-$name"
+    $addOnApk = Join-Path $project "dist\XNOTIX-$((Get-Culture).TextInfo.ToTitleCase($name))-addon.apk"
+    New-Item -ItemType Directory -Force -Path "$work\dex" | Out-Null
+    Invoke-Step "Add-on ${name}: compiling resources" {
+        & "$tools\aapt2.exe" compile --dir "$($addOn.FullName)\res" -o "$work\res.zip"
+    }
+    Invoke-Step "Add-on ${name}: linking resources" {
+        # Its resources get their own number, next to the app's 0x7f, and may use the app's.
+        & "$tools\aapt2.exe" link -I $androidJar -I "$build\unaligned.apk" --manifest "$($addOn.FullName)\AndroidManifest.xml" --package-id 0x80 --version-code $manifest.GetAttribute('versionCode', $android) --version-name $manifest.GetAttribute('versionName', $android) -o "$work\unaligned.apk" "$work\res.zip"
+    }
+    Invoke-Step "Add-on ${name}: compiling Kotlin" {
+        & "$env:JAVA_HOME\bin\java.exe" -cp "$kotlin\lib\kotlin-compiler.jar" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler "$($addOn.FullName)\kotlin" -kotlin-home $kotlin -classpath "$androidJar;$build\classes.jar" -no-jdk -jvm-target 17 -d "$work\classes.jar"
+    }
+    Invoke-Step "Add-on ${name}: converting to Android bytecode" {
+        # Only its own code. Kotlin's library and everything else come from the app.
+        $ErrorActionPreference = 'Continue'
+        & "$tools\d8.bat" --release --min-api 29 --lib $androidJar --classpath "$build\classes.jar" --classpath "$kotlin\lib\kotlin-stdlib.jar" --output "$work\dex" "$work\classes.jar" *> "$work\d8.log"
+        if ($LASTEXITCODE -ne 0) { Get-Content "$work\d8.log" -Tail 40 | Write-Host }
+    }
+    $zip = [System.IO.Compression.ZipFile]::Open("$work\unaligned.apk", 'Update')
+    try {
+        foreach ($dex in Get-ChildItem "$work\dex\*.dex") {
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $dex.FullName, $dex.Name)
+        }
+    } finally {
+        $zip.Dispose()
+    }
+    Invoke-Step "Add-on ${name}: aligning" { & "$tools\zipalign.exe" -f 4 "$work\unaligned.apk" $addOnApk }
+    Invoke-Step "Add-on ${name}: signing" {
+        & "$tools\apksigner.bat" sign --ks $Keystore --ks-pass env:XNOTIX_KEY_PASSWORD --ks-key-alias $Alias $addOnApk
+    }
+    Remove-Item -LiteralPath "$addOnApk.idsig" -ErrorAction SilentlyContinue
+    Write-Host "Done: $addOnApk"
+}
 
 Write-Host "`nDone: $apk"
 if ($testKey) { Write-Host 'Signed with a test key. Use your own key for an app that you give to others.' }

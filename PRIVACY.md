@@ -2,18 +2,19 @@
 
 XNOTIX shows the notifications of your Android phone on your own Windows PC. Your notifications never go through a server. There's no account, there are no ads and no statistics about you.
 
-This applies to both parts, the widget for Windows and the app for Android, from version 1.2.4. Last changed on 15 December 2026.
+This applies to both parts, the widget for Windows and the app for Android, from version 1.2.7. Last changed on 15 December 2026.
 
 ## In short
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. You request it by pairing your phone with your PC. From then on, the phone sends its notifications to that PC, encrypted, inside your own network.
 
-Both parts can also look for new versions on the project's website, but only if you say yes to that. See [Updates](#updates).
+Both parts can also look for new versions on the project's website, but only if you say yes to that. See [Updates](#updates). The phone app can read the screen only with the optional [add-on for Truecaller](#the-add-on-for-truecaller), and only Truecaller's window.
 
 ## What goes from your phone to your PC
 
 - Each notification: the app's name and icon, the title and text, the time, and details such as whether it's ongoing. For chats also the last messages in it, and the picture of the person or group.
 - While a call rings: what its notification says, such as the caller's name or number and picture. Never the sound of a call.
+- With the add-on for Truecaller: the name that Truecaller shows for a caller who isn't in your contacts.
 - The phone's maker and model, so the widget can say what it's connected to, and the app's version, so it can say when the app is too old.
 - When a notification is cleared on the phone.
 
@@ -35,7 +36,20 @@ The setup program on the PC and the step **Look for updates** on the phone ask w
 - **What the website saves:** one number for each file and day, which says how often it was downloaded and how many of those were updates.
 - **Who runs the website's computers:** [Vercel](https://vercel.com/legal/privacy-policy) for the pages, and [Cloudflare](https://www.cloudflare.com/privacypolicy/) for the files. They may keep technical records for a while, as their own policies say.
 
+If you have the add-on for Truecaller, an update of the phone app also downloads the add-on for the new version, from GitHub (see below).
+
 XNOTIX only installs a new version that's signed with the project's own key, so nobody can slip you another program on the way.
+
+## The add-on for Truecaller
+
+It's optional, and not part of the app until you add it with **Get it** in the step **Names from Truecaller**. That step only shows up when Truecaller is on your phone.
+
+- **Where it comes from:** the release of your version of XNOTIX on GitHub, from github.com and GitHub's servers for files. The app asks for that one file and sends nothing else. Android asks you before it installs the add-on, and only takes it with the project's signature.
+- **What it may do:** it brings its own accessibility service, **XNOTIX: names from Truecaller**, which you turn on yourself in Android's settings. Such a service could read the screen. This one only looks while a number rings that isn't in your contacts, for at most two minutes, and only at windows that belong to Truecaller. From their text it takes the caller's name, after checking that the number in them is the one that rings.
+- **Where the name goes:** only to your PC, as part of the call, the same way as the rest of the call's notification. The phone keeps it in memory until the call ends and never saves it. XNOTIX never talks to Truecaller's servers, and doesn't tell Truecaller anything.
+- **How to stop it:** tap the step again and choose **Turn off** or **Remove add-on**, or turn the service off in Android's accessibility settings.
+
+The add-on isn't made by Truecaller. What Truecaller itself does with your calls is in its own privacy policy.
 
 ## What's saved
 
@@ -55,8 +69,9 @@ Notifications are never written to a file. If you copy one, it's on the Windows 
 | Network | To reach your PC, and to look for updates if you want that. |
 | Camera | Only to scan the pairing code. The picture is never saved or sent. You can type the code instead. |
 | Accessibility service **Stay connected** | So that Android leaves the app running. It asks for no events and isn't allowed to read the screen. |
+| Accessibility service **XNOTIX: names from Truecaller** | Only with the add-on, and only if you turn it on. To read the caller's name in Truecaller's window, as [above](#the-add-on-for-truecaller). |
 | No battery limit, keep awake | So that notifications arrive while the phone sleeps. |
-| Install apps | Only for new versions of XNOTIX itself. Android asks you for this permission before the first update, and again before each one is installed. |
+| Install apps | Only for new versions of XNOTIX itself and its add-on. Android asks you for this permission before the first update, and again before each one is installed. |
 | Show notifications | Only to say that there's a new version, or that it's in. Asked after you turn on **Look for updates**. |
 | Make and manage phone calls | Optional, for the step **Decline calls**. Only to decline a call that's ringing, when you press **Decline** on your PC. The app never calls anyone and can't hear your calls. |
 | Vibrate | Only to end the vibration of a call that you silence on your PC. |
@@ -70,7 +85,7 @@ It installs for your user only. With your permission, it adds a firewall rule th
 
 ## Other services
 
-Apart from the website for updates, XNOTIX uses none. If you download it or report a problem on GitHub, GitHub's own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement) applies there. Please don't post your pairing code or real notifications in a report.
+Apart from the website for updates, and GitHub for the add-on if you get it, XNOTIX uses none. If you download it or report a problem on GitHub, GitHub's own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement) applies there. Please don't post your pairing code or real notifications in a report.
 
 ## Questions and changes
 

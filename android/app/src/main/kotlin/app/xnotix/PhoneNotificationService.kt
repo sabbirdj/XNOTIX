@@ -81,6 +81,11 @@ class PhoneNotificationService : NotificationListenerService() {
             ?: extras.getCharSequence(Notification.EXTRA_TEXT)
         val messages = ChatMessage.allIn(notification)
         val call = calls?.describe(sbn)
+        val shownTitle = extras.getCharSequence(Notification.EXTRA_TITLE) ?: calls?.callerName(notification)
+        // Who it is, if only Truecaller knows. The number stays, because a name there can be anything.
+        val found = calls?.foundName(sbn.key)?.takeIf { CallerNames.isNumber(shownTitle) }
+        val foundText = listOf(text?.toString().orEmpty().ifBlank { if (call != null) "Incoming call" else "" }, shownTitle.toString())
+            .filter { it.isNotBlank() }.joinToString(" · ") + "\nName from Truecaller"
         val ranking = Ranking()
         val ranked = rankingMap?.getRanking(sbn.key, ranking) == true
         // Matches what makes a sound or pops up on the phone, including Do Not Disturb. A call rings by itself.
@@ -92,8 +97,8 @@ class PhoneNotificationService : NotificationListenerService() {
             .put("key", sbn.key)
             .put("pkg", sbn.packageName)
             .put("app", appName(sbn.packageName))
-            .put("title", (extras.getCharSequence(Notification.EXTRA_TITLE) ?: calls?.callerName(notification)).limitedTo(200))
-            .put("text", text.limitedTo(2000))
+            .put("title", (found ?: shownTitle).limitedTo(200))
+            .put("text", (if (found != null) foundText else text).limitedTo(2000))
             .put("time", sbn.postTime)
             .put("group", groupOf(sbn))
             .put("summary", notification.has(Notification.FLAG_GROUP_SUMMARY))

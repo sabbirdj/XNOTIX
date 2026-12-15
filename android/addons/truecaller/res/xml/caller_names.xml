@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No event types: it isn't told what happens on the screen. See CallerNameService.kt for when it looks itself. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/caller_names_description"
+    android:packageNames="com.truecaller"
+    android:summary="@string/caller_names_summary" />

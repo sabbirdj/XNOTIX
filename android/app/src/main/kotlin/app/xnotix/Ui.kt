@@ -139,8 +139,9 @@ class StepRow(context: Context, icon: Int, color: Int, title: String, onClick: (
         actsAsButton()
     }
 
-    fun show(isDone: Boolean, text: String) {
+    fun show(isDone: Boolean, text: String, action: String = "Turn on") {
         note.text = text
+        turnOn.text = action
         done.visibility = if (isDone) VISIBLE else GONE
         turnOn.visibility = if (isDone) GONE else VISIBLE
         contentDescription = "${titleView.text}, ${if (isDone) "on" else "off"}. $text"

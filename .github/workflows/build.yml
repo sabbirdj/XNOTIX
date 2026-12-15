@@ -37,7 +37,7 @@ jobs:
           if ((Get-FileHash $zip).Hash -ne $env:KOTLIN_SHA256) { throw 'This is not the Kotlin compiler that was expected.' }
           Expand-Archive $zip $env:RUNNER_TEMP
 
-      - name: Build the phone app
+      - name: Build the phone app and its add-ons
         run: .\android\build.ps1 -Java $env:JAVA_HOME_21_X64 -Kotlin "$env:RUNNER_TEMP\kotlinc"
 
       - name: Build the widget and the setup program

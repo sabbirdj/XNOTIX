@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -44,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var battery: StepRow
     private var codes: StepRow? = null
     private var calls: StepRow? = null
+    private var callerNames: StepRow? = null
     private lateinit var updates: StepRow
     private lateinit var newVersion: View
     private lateinit var newTitle: TextView
@@ -53,8 +55,8 @@ class MainActivity : Activity() {
     private lateinit var update: View
     private lateinit var checked: TextView
     private lateinit var checkNow: View
-    /** The user is in Android's settings, to allow installing. */
-    private var isAllowing = false
+    /** What to install once the user comes back from Android's settings, having allowed it there. */
+    private var afterAllowing: (() -> Unit)? = null
     private lateinit var restricted: View
     private lateinit var pcName: TextView
     private lateinit var pcAddress: TextView
@@ -66,6 +68,7 @@ class MainActivity : Activity() {
     private lateinit var result: TextView
     private var hasCamera = false
     private var askedForCalls = 0L
+    private var isAddingNames = false
     private var shownStatus = ""
 
     private val appUri get() = Uri.fromParts("package", packageName, null)
@@ -118,16 +121,19 @@ class MainActivity : Activity() {
         PhoneNotificationService.ensureRunning(this)
         LinkStatus.onChange = ::refresh
         Updates.onChange = ::refresh
+        AddOns.onChange = ::addOnChanged
         Updates.checkDaily(this)
-        if (isAllowing && packageManager.canRequestPackageInstalls()) Updates.install(this)
-        isAllowing = false
+        afterAllowing?.takeIf { packageManager.canRequestPackageInstalls() }?.invoke()
+        afterAllowing = null
         if (Updates.state == Updates.State.ASKING) page.postDelayed(Updates::stopWaiting, 3000)
+        if (AddOns.state == AddOns.State.ASKING) page.postDelayed(AddOns::stopWaiting, 3000)
         refresh()
     }
 
     override fun onPause() {
         LinkStatus.onChange = null
         Updates.onChange = null
+        AddOns.onChange = null
         super.onPause()
     }
 
@@ -176,6 +182,10 @@ class MainActivity : Activity() {
         if (Calls.canRing(context)) {
             addLine()
             calls = StepRow(context, R.drawable.ic_call, ORANGE, "Decline calls") { askForCalls() }.also { add(it) }
+            if (CallerNames.hasTruecaller(context) || AddOns.has(context, CallerNames.ADD_ON)) {
+                addLine()
+                callerNames = StepRow(context, R.drawable.ic_person, PINK, "Names from Truecaller") { askForNames() }.also { add(it) }
+            }
         }
         addLine()
         updates = StepRow(context, R.drawable.ic_update, BLUE, "Look for updates") { askForUpdates() }
@@ -301,7 +311,7 @@ class MainActivity : Activity() {
         val pairing = Pairing.load(this)
         val state = LinkStatus.state
         val hasAccess = PhoneNotificationService.hasAccess(this)
-        val staysConnected = isServiceOn()
+        val staysConnected = isServiceOn(StayConnectedService::class.java)
         val isUnlimited = isUnlimited()
         val pc = LinkStatus.pcName.ifEmpty { "your PC" }
 
@@ -315,6 +325,13 @@ class MainActivity : Activity() {
         codes?.show(showsCodes, if (showsCodes) "Messages with codes show on your PC" else "Android hides messages with codes from this app")
         val declines = Calls.isAllowed(this)
         calls?.show(declines, if (declines) "Your PC can decline a call that's ringing" else "Some phones need this before your PC can decline")
+        when {
+            CallerNames.isOn(this) -> callerNames?.show(true, "Unknown callers show with their name on your PC")
+            AddOns.state == AddOns.State.LOADING -> callerNames?.show(false, "Getting the add-on…", action = "Get it")
+            AddOns.state == AddOns.State.FAILED -> callerNames?.show(false, AddOns.problem, action = "Get it")
+            AddOns.has(this, CallerNames.ADD_ON) -> callerNames?.show(false, "Turn on the add-on to see who an unknown caller is")
+            else -> callerNames?.show(false, "With an add-on, your PC shows who an unknown caller is", action = "Get it")
+        }
         val looks = Updates.isOn(this)
         updates.show(looks, if (looks) "Once a day, at ${Updates.WEBSITE}" else "The app can tell you about new versions")
         refreshUpdates()
@@ -415,15 +432,15 @@ class MainActivity : Activity() {
 
     private fun isUnlimited() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
-    private fun isServiceOn(): Boolean {
-        val own = ComponentName(this, StayConnectedService::class.java)
+    private fun isServiceOn(service: Class<*>): Boolean {
+        val own = ComponentName(this, service)
         val on = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
         return on.split(':').any { ComponentName.unflattenFromString(it) == own }
     }
 
     private fun openAccessibility() {
         val settings = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        if (isServiceOn()) return open(settings)
+        if (isServiceOn(StayConnectedService::class.java)) return open(settings)
         // Android's own warning is the same for every service, so say what this one really does first.
         AlertDialog.Builder(this)
             .setTitle("Stay connected")
@@ -486,6 +503,54 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    private fun askForNames() {
+        val dialog = AlertDialog.Builder(this).setTitle("Names from Truecaller")
+        val remove = { _: DialogInterface, _: Int -> AddOns.remove(this, CallerNames.ADD_ON) }
+        when {
+            CallerNames.isOn(this) -> dialog
+                .setMessage("When a number calls that isn't in your contacts, your PC shows the name that Truecaller finds for it.")
+                .setPositiveButton("Keep it on", null)
+                .setNegativeButton("Turn off") { _, _ ->
+                    CallerNames.turnOff()
+                    page.postDelayed(::refresh, 500)
+                }
+                .setNeutralButton("Remove add-on", remove)
+            AddOns.has(this, CallerNames.ADD_ON) -> dialog
+                .setMessage(
+                    "The add-on reads the name from Truecaller's window, because Truecaller doesn't share names with other apps. " +
+                        "It uses an accessibility service for that. It only looks while a number rings that isn't in your contacts, " +
+                        "and only reads Truecaller's window. The name goes to your PC and nowhere else.\n\n" +
+                        "On the next screen, open \"XNOTIX: names from Truecaller\" and turn it on. Samsung phones list it under " +
+                        "Installed apps.",
+                )
+                .setPositiveButton("Continue") { _, _ -> open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .setNegativeButton("Not now", null)
+                .setNeutralButton("Remove add-on", remove)
+            else -> dialog
+                .setMessage(
+                    "If you use Truecaller, your PC can show who an unknown caller is, with the name that Truecaller finds.\n\n" +
+                        "For that, XNOTIX adds a small add-on to itself, from the project's releases on GitHub. Android asks you " +
+                        "first. You can remove it again here.",
+                )
+                .setPositiveButton("Add it") { _, _ ->
+                    installAllowed("Allow add-ons") {
+                        isAddingNames = true
+                        AddOns.add(this, CallerNames.ADD_ON)
+                    }
+                }
+                .setNegativeButton("Not now", null)
+        }
+        dialog.show()
+    }
+
+    /** Right after the add-on is in, it still has to be turned on. */
+    private fun addOnChanged() {
+        refresh()
+        if (AddOns.state == AddOns.State.LOADING || AddOns.state == AddOns.State.ASKING) return
+        if (isAddingNames && AddOns.has(this, CallerNames.ADD_ON)) askForNames()
+        isAddingNames = false
+    }
+
     private fun askForUpdates() {
         val dialog = AlertDialog.Builder(this).setTitle("Look for updates")
         if (Updates.isOn(this)) {
@@ -517,16 +582,18 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun installUpdate() {
-        if (packageManager.canRequestPackageInstalls()) return Updates.install(this)
+    private fun installUpdate() = installAllowed("Allow updates") { Updates.install(this) }
+
+    private fun installAllowed(title: String, install: () -> Unit) {
+        if (packageManager.canRequestPackageInstalls()) return install()
         AlertDialog.Builder(this)
-            .setTitle("Allow updates")
+            .setTitle(title)
             .setMessage(
-                "Android asks once whether XNOTIX may install apps. It uses that only for its own new versions.\n\n" +
+                "Android asks once whether XNOTIX may install apps. It uses that only for its own new versions and add-ons.\n\n" +
                     "Turn it on on the next screen and come back. Android then asks before it installs anything.",
             )
             .setPositiveButton("Continue") { _, _ ->
-                isAllowing = true
+                afterAllowing = install
                 open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             }
             .setNegativeButton("Not now", null)
@@ -627,6 +694,7 @@ class MainActivity : Activity() {
         const val BLUE = 0xFF0A6ED1.toInt()
         const val GREEN = 0xFF23813C.toInt()
         const val ORANGE = 0xFFC85A00.toInt()
+        const val PINK = 0xFFC2257A.toInt()
         const val PURPLE = 0xFF5856D6.toInt()
         const val RED = 0xFFD0342C.toInt()
         const val TEAL = 0xFF0E7C86.toInt()

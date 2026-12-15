@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="caller_names">XNOTIX: names from Truecaller</string>
+    <string name="caller_names_summary">Shows on your PC who an unknown caller is</string>
+    <string name="caller_names_description">When a number calls that isn\'t in your contacts, XNOTIX reads the name from Truecaller\'s window and shows it on your PC.\n\nIt only looks while such a call rings, and only reads Truecaller\'s window. It can\'t see what you type and doesn\'t tap for you.\n\nThis add-on isn\'t made by Truecaller.</string>
+</resources>

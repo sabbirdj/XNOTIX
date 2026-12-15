@@ -186,6 +186,11 @@ object Updates {
                 val id = installer.createSession(params)
                 session = installer.openSession(id)
                 load(app, release, session)
+                // An add-on only fits the version it was made for, so the new ones come along. Without one, the new version
+                // comes without that add-on, and the user can add it again.
+                for (name in AddOns.all(app)) {
+                    runCatching { AddOns.load(app, AddOns.address(name, release.version), session, "$name.apk") }
+                }
                 set(State.ASKING)
                 prefs(app).edit().putString("installing", release.version).commit()
                 val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0

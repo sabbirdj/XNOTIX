@@ -46,6 +46,12 @@ class Calls(private val service: NotificationListenerService, private val onChan
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var silenced: String? = null
 
+    /** Names that Truecaller showed for numbers that aren't in the contacts. */
+    private val names = mutableMapOf<String, String>()
+
+    /** The call whose name is being looked for. */
+    private var searching: String? = null
+
     private val stopListening: () -> Unit
 
     init {
@@ -63,6 +69,7 @@ class Calls(private val service: NotificationListenerService, private val onChan
         handler.removeCallbacksAndMessages(null)
         silenced = null
         silencer.undo()
+        CallerNames.stop()
     }
 
     /** Whether the PC should wait for this one. `onChange` sends it as soon as it's clear what it is. */
@@ -79,8 +86,10 @@ class Calls(private val service: NotificationListenerService, private val onChan
         synchronized(ringing) { if (rings) ringing.add(sbn.key) else ringing.remove(sbn.key) }
         if (!rings) {
             soundAgain(sbn.key)
+            stopSearch(sbn.key)
             return null
         }
+        searchName(sbn)
         return JSONObject()
             .put("decline", declineIntent(sbn.notification) != null || hangUpIntent(sbn) != null || canEndCalls())
             .put("silenced", silenced == sbn.key)
@@ -92,8 +101,36 @@ class Calls(private val service: NotificationListenerService, private val onChan
             answered.remove(key)
             firstSeen.remove(key)
             held.remove(key)
+            names.remove(key)
         }
         soundAgain(key)
+        stopSearch(key)
+    }
+
+    /** The name of a caller whom the phone only knows by number, once it was found. */
+    fun foundName(key: String): String? = synchronized(ringing) { names[key] }
+
+    private fun searchName(sbn: StatusBarNotification) {
+        val key = sbn.key
+        if (!isFromPhone(sbn)) return // Truecaller only shows itself for real phone calls.
+        val shown = sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE) ?: callerName(sbn.notification)
+        if (!CallerNames.isNumber(shown)) return
+        synchronized(ringing) {
+            if (searching == key) return
+            searching = key
+        }
+        CallerNames.start(shown.toString()) { name ->
+            val isNews = synchronized(ringing) { key in ringing && names.put(key, name) != name }
+            if (isNews) find(key)?.let(onChange)
+        }
+    }
+
+    private fun stopSearch(key: String) {
+        synchronized(ringing) {
+            if (searching != key) return
+            searching = null
+        }
+        CallerNames.stop()
     }
 
     /** Who's calling, for apps that only say it in the part that's meant for calls. */

@@ -2,7 +2,7 @@
 
 How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes **XNOTIX 1.2.4**: the widget, its setup program and the phone app (version code 16). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.2.7**: the widget, its setup program, the phone app (version code 19) and its add-on for Truecaller. It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -187,7 +187,8 @@ When building again, **skip the C# step** and go straight to Rust.
 | 7 | Phone app (Part 5) | The finished widget with a real phone |
 | 8 | Setup program (3.21) | One file that installs, updates and removes everything |
 | 9 | Updates (3.24 and 5.11), and a website that has them (4.6) | An older version that replaces itself with a newer one |
-| 10 | Checklists (Part 7) | Something you can give to others |
+| 10 | The add-on for Truecaller (5.13) | The name of an unknown caller on the PC |
+| 11 | Checklists (Part 7) | Something you can give to others |
 
 Build the widget against a pretend phone first. It's much faster to test than a real one, and it can do things a real phone won't do on command, such as vanishing in the middle of a message.
 
@@ -195,6 +196,7 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 1.2.7 | The phone app can add an add-on to itself that shows on the PC the name Truecaller finds for an unknown caller (5.13). The widget only gets the new number. |
 | 1.2.4 | Calls show while they ring, and can be declined or silenced (3.10, 3.11, 5.12). The control center has a page for them. |
 | 1.1.0 | Both programs can look for new versions and install them (3.24, 5.11). The setup program asks whether that's wanted. |
 | 1.0.0 | New name and logo: Phone Notify became XNOTIX. The setup program replaces the old one and keeps the settings (3.22). The phone app has the same version from now on. Its id is new, so it has to be installed, allowed and paired once more. |
@@ -267,9 +269,10 @@ project\
     build.ps1                  builds the APK, see 5.9
     libs\zxing-core-3.5.0.jar  from 2.2
     app\src\main\              manifest, Kotlin and resources
+    addons\truecaller\         the add-on for Truecaller: manifest, Kotlin and resources, see 5.13
   tools\demo-phone.js          the pretend phone, see 7.1
   docs\                        this guide, and the pictures for the README
-  dist\                        made by the two build scripts: the APK and the setup program
+  dist\                        made by the two build scripts: the APK, its add-ons and the setup program
 ```
 
 **Keep these out of the project folder**, not only out of Git: your signing key, your own pairing code and real screenshots. If someone uploads the folder by hand, `.gitignore` doesn't help.
@@ -1565,6 +1568,7 @@ One Kotlin file for each job. Build them in this order:
 | 5.8 | `ScanActivity` | The scanner |
 | 5.11 | `Updates` | Looking for new versions, and installing them |
 | 5.12 | `Calls`, `Silencer` | Calls that ring |
+| 5.13 | `CallerNames`, `AddOns`, and in the add-on `CallerNameService`, `CallerWindow` | Names of unknown callers from Truecaller |
 
 ## 5.1 The manifest and resources
 
@@ -1572,7 +1576,7 @@ One Kotlin file for each job. Build them in this order:
 |---|---|
 | Package, name | `app.xnotix`, "XNOTIX" |
 | Android versions | API 29 to 36 |
-| Version | Name 1.2.4, code 16. **Raise the code for every version you hand out.** |
+| Version | Name 1.2.7, code 19. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
 | Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera, and for updates `REQUEST_INSTALL_PACKAGES` and `POST_NOTIFICATIONS` (5.11), for calls `ANSWER_PHONE_CALLS` and `VIBRATE` (5.12). None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
 | Phone calls | `android.hardware.telephony`, not required, because tablets can use the app too |
@@ -1582,6 +1586,7 @@ One Kotlin file for each job. Build them in this order:
 | Main page | Can be opened by the launcher. It gets smaller when the keyboard opens. |
 | Scanner | Only for the app itself |
 | Receiver for updates | Only for the app itself and the system. Listens for `MY_PACKAGE_REPLACED`. |
+| Receiver for add-ons | Only for the app itself. Gets Android's answers about adding and removing an add-on (5.13). |
 | Notification service | Needs `BIND_NOTIFICATION_LISTENER_SERVICE`, so only Android can use it |
 | Accessibility service | Needs `BIND_ACCESSIBILITY_SERVICE`. Named "XNOTIX: stay connected". |
 
@@ -1616,6 +1621,7 @@ One Kotlin file for each job. Build them in this order:
 | Warning | A circle of radius 8.5 around (12, 12), in it a line from 7 to 13 and a dot at 17 |
 | No Wi-Fi | Two arcs, 12 and 7 in radius, with a dot at (12, 18), crossed by a line from (4, 4) to (20, 20). The arcs stop where the line crosses. |
 | Update | An arrow pointing down, from (12, 4) to 14.3, its head 9 wide. Below it a tray: from (5, 17) down to 20, across to 19 and up again, with a radius of 1.8. |
+| Person | A circle of radius 3.75 around (12, 8.25). Below it the shoulders: a curve from (5, 19.5) up to (12, 14.8) and down again to (19, 19.5). |
 | Scan | The four corners of a 16 × 16 square, each 4.5 long with a radius of 2. Inside, three 2 × 2 squares and, at the bottom right, a short slanted line. |
 
 **The launcher icon** has two layers, on Android's 108 × 108 grid. In front is the X with its dot from 1.4, 0.128 times as large, with its middle at (52.5, 55.5), so every launcher's shape leaves it complete. Behind is the gradient of the square, without corners, because the launcher cuts them. The front layer is also the single-color icon of newer Android versions. The single parts are still told apart there, because the back card is half see-through.
@@ -1688,6 +1694,8 @@ It does nothing. Android doesn't stop an app whose accessibility service is on, 
 
 Google Play has strict rules for accessibility services, so this app is meant to be installed directly.
 
+The add-on for Truecaller brings a second service, which may read windows (5.13). Keep the two apart: this one never reads anything, also when the add-on is in.
+
 ## 5.7 The page
 
 One scrolling page, at most 560 dp wide, with 16 dp at the sides. Everything is built in code. dp are Android's units for sizes, sp the ones for text.
@@ -1697,7 +1705,7 @@ One scrolling page, at most 560 dp wide, with 16 dp at the sides. Everything is 
 1. "XNOTIX", 32 sp bold, 20 from the top.
 2. **The status card**, 16 below, with 20 free inside at the sides, 6 at the top and 22 at the bottom. A 76 dp colored disc with a white icon, 19 inside, in a space 136 high. A title of 22 sp bold and 4 below it a line of 15 sp, both centered. 16 below that "Try now", while it's paired but not connected. It tries at once and says "Trying…" for 3 seconds.
 3. **The new version**, 12 below, only while there is one (5.11). Its name in 18 sp bold, a line of 14 sp in the secondary color, what's new in 14 sp 12 below, where longer lines continue under the text and not under the dot, and 16 below that the button "Update". While it loads, a progress bar takes the button's place.
-4. **Setup**, 26 below. Four rows, on Android 15 and newer five, at least 70 high, 16 free inside at the sides and 12 at the top and bottom, with a 32 dp badge (corners 9, icon 6 inside), a title of 16 sp, a note of 13 sp, and on the right "Turn on" or a green check mark of 24. The texts start 14 after the badge. Between the rows are lines that start at 62.
+4. **Setup**, 26 below. Four rows, and up to three more depending on the phone, at least 70 high, 16 free inside at the sides and 12 at the top and bottom, with a 32 dp badge (corners 9, icon 6 inside), a title of 16 sp, a note of 13 sp, and on the right "Turn on" or a green check mark of 24. The texts start 14 after the badge. Between the rows are lines that start at 62.
 5. A note about restricted settings, until the first two steps are done: "Does Android say that a setting is restricted? Open the app's info, tap the three dots at the top and choose Allow restricted settings. Then try again." With the text button "Open app info".
 6. **Your PC**, 26 below. A blue badge with the PC icon, its name and address, "Scan QR code" (or "Pair with another PC" once it's paired), and "Enter the code by hand", which folds out two fields. The scan button is the main one only until it's paired, and again if the code doesn't match.
 7. The version, 22 below, centered in 13 sp, and the text button "Check for updates" (5.11).
@@ -1736,6 +1744,7 @@ While it's looking, two rings spread from the disc: to 1.75 times its size, from
 | Run while the phone sleeps | battery, `0xFF23813C` | Android may pause the app when the screen is off, then No battery limit | Android's question about battery limits |
 | Show one-time codes | key, `0xFF0E7C86` | Android hides messages with codes from this app, then Messages with codes show on your PC | Our own explanation first, then Android's question |
 | Decline calls | receiver, `0xFFC85A00` | Some phones need this before your PC can decline, then Your PC can decline a call that's ringing | Our own explanation first, then Android's question |
+| Names from Truecaller | person, `0xFFC2257A` | With an add-on, your PC shows who an unknown caller is, then Unknown callers show with their name on your PC. Its button says "Get it" until the add-on is in. | Our own explanation first, then the add-on, then Accessibility (5.13) |
 
 A few phones leave out single settings pages. Then open Settings itself.
 
@@ -1771,6 +1780,8 @@ Title "Show one-time codes", buttons "Continue" and "Not now". Once it's on, tap
 > Android calls this permission "make and manage phone calls". XNOTIX uses it only to decline a call that's ringing, and only when you press Decline. It never calls anyone and can't hear your calls.
 
 After two times no, Android doesn't ask any more but says no by itself at once. So if the answer takes less than 0.4 s, open the app's info instead. Once it's on, tapping the step says: "When a call comes in, your PC shows it with a button to decline it. To turn this off, take the Phone permission back in the app's info." with "Keep it on" and "App info".
+
+**Names from Truecaller** shows below Decline calls, only while Truecaller is on the phone or the add-on is in. Its texts and dialogs are in 5.13.
 
 **The PC card**
 
@@ -1820,6 +1831,14 @@ Write a small PowerShell script that calls the Android tools directly. It needs 
 
 Java comes with Android Studio (`jbr`). `aapt2`, `d8`, `zipalign` and `apksigner` are in the SDK's build tools. Stop at the first step that fails. The script looks for Android Studio and the SDK in the usual places and in `ANDROID_HOME`, and takes other ones as options. A PC without Android Studio can give it a Java and a Kotlin compiler instead, with `-Java` and `-Kotlin`. It puts the finished `XNOTIX.apk` into `dist`.
 
+**Add-ons.** After the app, the script builds every folder in `android\addons` as an add-on (5.13), with the same key:
+
+1. Compile its resources, as in step 1.
+2. Link them with its manifest against `android.jar` **and the app's first APK from step 2**, so it may use the app's resources. Give its resources their own number, `0x80`, because the app's have `0x7f`. Take the version code and name from the app's manifest: Android refuses an add-on with other ones.
+3. Compile its Kotlin against `android.jar` and the app's compiled classes.
+4. Turn only its own classes into Android's format. Give d8 the app's classes and the Kotlin library as a classpath, but not as input: the app brings them already, and twice the same class breaks the app.
+5. Put the `classes.dex` into it, align it and sign it as in steps 6 to 9. It's called `XNOTIX-` plus the folder's name, with a capital first letter, plus `-addon.apk`, so `XNOTIX-Truecaller-addon.apk`.
+
 **Keep the signing key.** Android only installs an update that's signed with the same key. With a new key, users have to uninstall the old app first, and lose the pairing. Without a key of your own, the script makes a test key, `android\debug.keystore`. For an app that you give to others, use your own one with `-Keystore` and keep it outside the project: whoever has it can make updates in your name.
 
 ## 5.10 Building on GitHub
@@ -1831,7 +1850,7 @@ A workflow builds everything on a clean Windows machine at GitHub, for every cha
 3. Build the phone app (5.9).
 4. Switch Rust to the host from 2.1, and build the widget and the setup program (3.21).
 5. Run the widget's tests. The names of failed ones also show on the build's own page, because only people who are signed in can read the whole log.
-6. Keep both files for 14 days, so anybody can look at them.
+6. Keep the files from `dist` for 14 days, so anybody can look at them: the app, its add-ons and the setup program.
 
 The workflow may only read the project. It uses GitHub's own actions and no others. There's no signing key on GitHub: the phone app from there has a test key, so it's for trying out and not for giving to others.
 
@@ -1855,8 +1874,9 @@ The answers are "Yes, once a day" and "Not now". After the yes, Android 13 and n
 1. Android wants the user to allow once that this app installs apps. Explain it first, then open that page of the settings. When the user comes back and it's allowed, go on by itself.
 2. Open a session of Android's `PackageInstaller` with the app's own id and the size. With the id set, Android refuses any other app.
 3. Write the file straight into the session while it arrives, and compute its SHA-256. If it's larger than announced or the SHA-256 is another one, throw the session away.
-4. Hand it over. Android asks "Update this app?" in its own window. It only replaces an app with one that's signed with the same key, and never with an older one. So there's no signature to check here.
-5. Android ends the app while it replaces it. That looks like a crash, so the card says before it: "Android asks you now. The app closes while it updates." Afterwards the new version shows the notification "XNOTIX is now version 1.2.4", "Your notifications keep going to your PC."
+4. If the app has add-ons, download the one for the new version into the same session too, from the same place as in 5.13. A new version drops every add-on that it doesn't bring along, so without this an update would quietly turn the names off. If one can't be downloaded, install the app without it: the step then offers it again.
+5. Hand it over. Android asks "Update this app?" in its own window. It only replaces an app with one that's signed with the same key, and never with an older one. So there's no signature to check here.
+6. Android ends the app while it replaces it. That looks like a crash, so the card says before it: "Android asks you now. The app closes while it updates." Afterwards the new version shows the notification "XNOTIX is now version 1.2.4", "Your notifications keep going to your PC."
 
 Android tells about its question and the result through a receiver that only the app itself and the system can reach. The result of a success reaches nobody, because the old app is gone by then. So the new one listens for `MY_PACKAGE_REPLACED`.
 
@@ -1917,6 +1937,71 @@ Look first whether the call still rings. If it was answered a moment ago, "decli
 - Tell the PC "silenced" only once it's really quiet.
 
 **Done when** the tests in 7.3 pass, also the one where the app crashes in the middle.
+
+## 5.13 Names from Truecaller
+
+**Why an add-on.** Truecaller shows the name it found for an unknown number in a window of its own, over the call. It doesn't put that name into a notification and doesn't share it with other apps. Reading it needs an accessibility service that may read windows, and the app promises that its own service can't (5.6). So reading lives in an add-on, which only exists on phones whose user asked for it.
+
+The add-on is an Android **feature split**: an extra piece of the same app, with the same id, signature and version, which Android installs into the app. There's no second app, no second icon, and it runs in the app's own process. Its manifest says the package `app.xnotix`, the split name `truecaller`, that it's a feature split, and has one service:
+
+| Setting | Value |
+|---|---|
+| Name | "XNOTIX: names from Truecaller" |
+| Permission | `BIND_ACCESSIBILITY_SERVICE`, not exported |
+| Events | None. It isn't told what happens on the screen and looks by itself, only when the app asks. |
+| May read windows | Yes. The only service of the app that may. |
+| Apps | Only `com.truecaller` |
+| Summary | Shows on your PC who an unknown caller is |
+| Description | "When a number calls that isn't in your contacts, XNOTIX reads the name from Truecaller's window and shows it on your PC." Then "It only looks while such a call rings, and only reads Truecaller's window. It can't see what you type and doesn't tap for you." and "This add-on isn't made by Truecaller." |
+
+**The app's side** (`CallerNames`) knows whether Truecaller is on the phone and enabled, whether the add-on is in (the app's list of split names) and whether its service is on (Android's list of enabled accessibility services). When the service starts, it hands the app a small hook with three jobs: look for a number, stop looking, turn itself off. The app never names the add-on's classes, so it runs the same without it.
+
+**When to look.** Only for a call that rings (5.12), from the phone app, whose title is a number: no letters and at least 3 digits. A caller from the contacts has a name there already and is never looked up. Stop when it doesn't ring any more or its notification goes, and forget the name then.
+
+**How to look**
+
+1. Only while looking, ask Android for the windows that can be used, the views' ids and the views that aren't important. Take that back afterwards, so the service sees nothing in between.
+2. Look every 300 ms for the first 10 s, then once a second, for at most 2 minutes.
+3. Read only windows of the system's type whose content belongs to `com.truecaller`, because that's how its window over the call shows. On Android 13 and newer, ask for fresh content each time and clear the cache, because the window fills bit by bit.
+4. Read at most 400 parts of it. Of each line keep the text, the view's id, whether it's a button, where it is from the top and how big the text is. Android 11 and newer say the size. Before, take the line's height divided by 1.33.
+
+**Which line is the name**
+
+1. If the window shows a phone number with at least 7 digits, and no `:` or `/` in it, that isn't the one that rings, the window still belongs to the call before. Ignore it. Two numbers are the same if all their digits are, or the last 7. Count digits of every script, such as Bengali ones.
+2. Of the lines that aren't buttons and have 2 to 80 characters, prefer those whose id says "name", but not app, company, brand, user, network, carrier or sim.
+3. Take the biggest, and of equal ones the highest. Skip labels such as "Truecaller", "Identified by Truecaller", "Searching…", "Loading…", "Incoming call", "Unknown", "Unknown number", "Unknown caller", "Private number" and "Hidden number".
+4. If it has no letters, it's the number, and there's no name yet.
+5. A name only counts when two looks in a row find the same one.
+
+**What the PC gets.** The app keeps the name for the call and sends the call's notification again: the title becomes the name, and the text "Incoming call · {number}", then a new line with "Name from Truecaller". Keep the number as the phone app wrote it: Samsung puts direction marks around it. The widget needs no change, because a ringing card changes in place. After answering, the name stays, with "Ongoing call · {number}".
+
+**Getting the add-on** (`AddOns`)
+
+- Its address is the release of the app's own version on GitHub: `https://github.com/{owner}/{repository}/releases/download/v{version}/XNOTIX-Truecaller-addon.apk`. So every release must carry the add-on, built in the same run as the app, or **Get it** fails for everybody with that version.
+- Download it into memory first, at most 5 MB, and check that it's as long as announced. Then open a session of Android's `PackageInstaller` that keeps what's installed (inherit existing), with the app's own id. On Android 14 and newer, ask Android not to end the app. Write the file into it and hand it over. Android asks "Update this app?", the same as for updates.
+- Before that, the app needs the permission to install apps, explained as in 5.11 with the title "Allow add-ons".
+- **Removing** is a session of the same kind that removes the split `truecaller`.
+
+**Texts**
+
+The step's note: "With an add-on, your PC shows who an unknown caller is" with the button "Get it", "Getting the add-on…" while it loads, "Turn on the add-on to see who an unknown caller is" once it's in, and with a check mark "Unknown callers show with their name on your PC".
+
+| Tapping the step | Dialog "Names from Truecaller" | Buttons |
+|---|---|---|
+| Without the add-on | If you use Truecaller, your PC can show who an unknown caller is, with the name that Truecaller finds. For that, XNOTIX adds a small add-on to itself, from the project's releases on GitHub. Android asks you first. You can remove it again here. | "Add it", "Not now" |
+| Add-on in, service off. Also opens by itself right after adding. | The add-on reads the name from Truecaller's window, because Truecaller doesn't share names with other apps. It uses an accessibility service for that. It only looks while a number rings that isn't in your contacts, and only reads Truecaller's window. The name goes to your PC and nowhere else. On the next screen, open "XNOTIX: names from Truecaller" and turn it on. Samsung phones list it under Installed apps. | "Continue" (accessibility settings), "Not now", "Remove add-on" |
+| Service on | When a number calls that isn't in your contacts, your PC shows the name that Truecaller finds for it. | "Keep it on", "Turn off" (the service turns itself off), "Remove add-on" |
+
+| When | The step's note says |
+|---|---|
+| No internet, or no add-on in the release | The add-on can't be downloaded. Check your internet connection and try again. |
+| The session can't be used | Android doesn't allow it. |
+| No room | There isn't enough room on your phone. |
+| Another version or another key | The add-on doesn't fit this version of XNOTIX. Check for updates, then try again. |
+| Android refuses otherwise | Android didn't install it: {what Android says} |
+| The user says no to Android's question | Nothing. |
+
+**Done when** the checks in 7.7 pass.
 
 ---
 
@@ -2144,6 +2229,23 @@ The website is a small script that answers as in 4.6 and can be told to answer w
 - [ ] The same app signed with another key is refused, with the right text.
 - [ ] A changed file never gets to Android's question.
 
+## 7.7 Checklist for the add-on
+
+A virtual phone has no Truecaller, so write a small app with the id `com.truecaller` that shows a window over everything when the shell tells it to: with a name and number in it, after a delay of your choice, with or without view ids, and with a big button. Make the virtual phone behave like Samsung's phone app (5.12) in a test build, and let it log what goes to the PC. A test copy of the app gets the add-on from a small script on the PC instead of GitHub, and needs plain HTTP allowed for that. Build two versions with the same test key, the second one higher.
+
+- [ ] Without Truecaller and without the add-on, the step isn't there.
+- [ ] **Get it**, without the permission to install apps: it explains, opens the settings, and goes on when you come back. Android asks "Update this app?". After "Update", the app keeps running, the explanation opens by itself, and the service is listed in the accessibility settings.
+- [ ] A name that shows 1.5 s after the call: the card on the PC changes from the number to the name.
+- [ ] A number that Truecaller doesn't know, a window still open from the call before, and no window at all: the number stays.
+- [ ] A caller from the contacts: the add-on never looks.
+- [ ] On vibrate, with the window there before the call: the name comes.
+- [ ] Answer the call: the name stays. Nothing is read while no call rings.
+- [ ] Update to the higher version: the add-on comes along, stays on, and names still come.
+- [ ] An update whose add-on isn't in the release: it installs without it, and **Get it** then says the add-on can't be downloaded.
+- [ ] An add-on of another version: Android refuses it before asking, and the step says it doesn't fit.
+- [ ] **Turn off** and **Remove add-on**: the service is gone, the step says "Get it" again, and calls still reach the PC with the number.
+- [ ] On a real phone with Truecaller: the name shows on the PC.
+
 ---
 
 # Part 8. Mistakes to avoid
@@ -2208,6 +2310,13 @@ Each of these really happened while building it, or was found while testing.
 31. **Android said yes, and the phone rang on.** The hint for turning off call effects was accepted and showed in every status, but it only reaches the ringtones of other apps. Check what should have stopped, not whether the request was accepted.
 32. **The second call began with "Try again"**, because the widget still knew about the button pressed for the first one. Both had the same key. Test everything twice in a row.
 
+**The add-on**
+
+33. **A second app was too much.** The names began inside the app, then moved into an app of their own. Users didn't want either: one more permission for everybody, or one more icon. An add-on inside the app was what they wanted.
+34. **The add-on built the Kotlin library in a second time.** d8 must only get the add-on's own classes, and the rest only as a classpath.
+35. **No name while Android asks something.** Android hides other apps' windows over its own questions, also Truecaller's. Don't test names with an install question still open.
+36. **Force stop turns the service off.** Android does that with every accessibility service of an app that was force-stopped. Turn it on again before the next test.
+
 ---
 
 # Part 9. What isn't built yet
@@ -2215,6 +2324,7 @@ Each of these really happened while building it, or was found while testing.
 - Answering messages from the PC.
 - Answering calls on the PC, with its microphone and speakers. Android doesn't allow that to normal apps, so it's planned as a separate, experimental version.
 - Tests of calls on real phones of different makers, and with calling apps other than the phone app.
+- Tests of the add-on for Truecaller on more phones and with more versions of Truecaller, whose window can change at any time.
 - A signed setup program. Until then, Windows warns on other PCs before it starts. What's needed for a free signature is in 3.23.
 - Updates of the phone app without Android's question. Only apps from a store can do that everywhere.
 - Tests of the step for one-time codes on real phones of different makers.

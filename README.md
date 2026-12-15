@@ -34,6 +34,7 @@ XNOTIX has two parts: a small widget for Windows and an app for Android. They ta
 - Shows each chat message as its own card, with the group's name and the sender.
 - Adds a **Copy** button to messages with a one-time code. Newer phones need [one more step](#2-on-the-phone) for that.
 - Shows **who's calling** while your phone rings, with buttons to **decline** the call or to **silence** the phone. To talk, you still pick up the phone.
+- With an optional [add-on for Truecaller](#names-from-truecaller), also shows the name of a caller who isn't in your contacts.
 - Keeps music, downloads and calls you're in apart, under **Ongoing**.
 - Stands in one of nine places, or wherever you drag it. The pop-ups have their own place, so moving one never moves the other.
 
@@ -85,6 +86,7 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 | **Run while the phone sleeps** | Takes away the battery limit, so notifications arrive with the screen off. |
 | **Show one-time codes** | Only if you want it, and only on Android 15 and newer, which hide messages with codes from other apps. Android asks you to link the app with a device. It doesn't offer PCs there, so choose your own Wi-Fi. |
 | **Decline calls** | Only if the button **Decline** is missing on your PC while your phone rings, or doesn't work. Many phones don't need this. |
+| **Names from Truecaller** | Only if you use Truecaller and want it, see [below](#names-from-truecaller). The step only shows up when Truecaller is on the phone. |
 | **Look for updates** | Only if you want it. The app asks the project's website once a day whether there's a new version. |
 
 <img src="docs/images/phone-app.png" alt="The phone app: not paired yet, connected, and connected in dark mode.">
@@ -92,6 +94,15 @@ You need a PC with Windows 11 and a phone with Android 10 or newer, both in the 
 **Android says a setting is restricted?** This happens with apps that aren't from a store. Open the app's info, tap the three dots at the top, choose **Allow restricted settings**, and try again.
 
 **A phone from Samsung, Xiaomi, Oppo or similar?** Allow the app to run in the background in the phone's own battery settings too.
+
+### Names from Truecaller
+
+Truecaller shows a name for many numbers that aren't in your contacts, but it doesn't share that name with other apps. A small add-on lets XNOTIX read it from Truecaller's window and show it on your PC while the phone rings.
+
+1. In the phone app, tap **Get it** next to **Names from Truecaller**, then **Add it**. XNOTIX downloads the add-on from its own release on GitHub and adds it to itself, so there's no second app. Android asks you before it installs, the first time also whether XNOTIX may install apps.
+2. Switch on **XNOTIX: names from Truecaller** in Android's accessibility settings, where XNOTIX takes you next. Samsung lists it under **Installed apps**.
+
+The add-on only looks while a number rings that isn't in your contacts, only at Truecaller's own window, and only for the name. Updates bring it along. Tap the step again to turn it off or to **Remove add-on**. The add-on isn't made by Truecaller, and XNOTIX never talks to Truecaller's servers.
 
 ### Check your downloads
 
@@ -101,11 +112,11 @@ The release page shows the SHA-256 of each file. This shows the one of your file
 Get-FileHash "$HOME\Downloads\XNOTIX-Setup.exe"
 ```
 
-Both files are signed with the project's own key. Android only installs an update of the app that has the same signature, and the widget checks the same before it opens a new setup program.
+The setup program, the app and its add-on are signed with the project's own key. Android only installs an update or an add-on of the app that has the same signature, and the widget checks the same before it opens a new setup program.
 
 ### Update and remove
 
-- **Update:** from version 1.1.0 on, XNOTIX tells you when there's a new one, if you allowed it to look. On the PC, click **Install it** under **Updates** in the control center. On the phone, tap **Update** in the app. Your settings and the pairing stay. You can also open the newer setup program or APK yourself, as before.
+- **Update:** from version 1.1.0 on, XNOTIX tells you when there's a new one, if you allowed it to look. On the PC, click **Install it** under **Updates** in the control center. On the phone, tap **Update** in the app. Your settings and the pairing stay, and so does the add-on for Truecaller if you have it. You can also open the newer setup program or APK yourself, as before.
 - **From 1.0.0:** that version can't look for new ones yet, so install 1.1.0 by hand once, on the PC and on the phone.
 - **Remove:** in Windows, go to **Settings > Apps > Installed apps** and remove XNOTIX. It asks whether your settings should go too.
 - **What's on your PC:** the setup program installs for your user only. It adds a folder with the widget and the phone app, a shortcut in the Start menu, and an entry under Installed apps. The start with Windows, a shortcut on the desktop and the firewall rule are up to you. Removing it takes all of that away again.
@@ -166,6 +177,7 @@ Notifications are private, so here is exactly what happens with them.
 - **One-time codes stay hidden until you decide otherwise.** Android 15 and newer hide messages with codes from apps like this one. **Show one-time codes** in the phone app changes that, and turns it off again too. Then everyone who can see your PC's screen can also see the codes.
 - **It only looks for updates if you say yes.** Then both parts ask xeroxviper.tech once a day whether there's a newer version, and send nothing but the version you have. Before the widget opens a new version, it checks the project's signature and that the version is really newer. So even somebody who takes over the website can't give you another program.
 - **The accessibility service can't see anything.** It asks for no events and isn't allowed to read the screen, as [its settings](android/app/src/main/res/xml/stay_connected.xml) show. It's only there so that Android leaves the app running.
+- **Reading the screen needs the add-on for Truecaller, and you turning it on.** Without it, the app has no way to read the screen. With it, its own accessibility service reads Truecaller's window while a number rings that isn't in your contacts, and nothing else, as [its code](android/addons/truecaller/kotlin/app/xnotix/truecaller/CallerNameService.kt) shows. The name only goes to your PC, with the call.
 
 The [privacy policy](PRIVACY.md) has the same in full, with everything that's saved and every permission.
 
@@ -197,6 +209,9 @@ Found a program that's signed in this project's name but doesn't belong to it, o
 | An update says **That didn't work** | Try again later, or download the newest version from the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest). Your settings stay. |
 | A call has no **Decline** button, or it says **Try again** | Turn on **Decline calls** in the phone app. |
 | A call comes as a normal notification, without any buttons | The app on the phone is older than 1.2.4. Install the newest one there too. |
+| **Get it** says the add-on can't be downloaded | Check the phone's internet connection. The add-on comes from GitHub. |
+| **The add-on doesn't fit this version** | Update the app, then tap **Get it** again. Apps that you built yourself need [their own add-on](#build-it-yourself). |
+| An unknown caller shows without a name | Is **Names from Truecaller** checked in the app? Truecaller has to know the number and show its window while the phone rings. |
 | **Sensitive notification content hidden** | Android hides a one-time code. Turn on **Show one-time codes** in the phone app. |
 
 ## How it works
@@ -214,6 +229,7 @@ flowchart LR
 
 - The **phone app** gets every notification from Android and opens a connection to the PC. If the PC has a new address, it asks for it in the network. Only a PC with the same pairing code can give a valid answer.
 - The **widget** waits for the phone, groups what arrives, applies your rules and draws everything. When you clear something, it tells the phone.
+- The **add-on for Truecaller** is an extra piece of the phone app, an Android feature split. Its accessibility service reads the name in Truecaller's window while a number rings that isn't in your contacts, and the app sends it with the call.
 - The **setup program** is one file with both parts inside. It installs for your user only. An update is the same file: the widget gets it, checks its signature and starts it.
 
 The widget uses Windows' own functions directly, without a web view or a UI framework. All motion comes from springs, so it can be interrupted at any time. The [full build guide](docs/full_build.md) describes every part in words: the protocol, all sizes and colors, the rules, the tests, and the mistakes made along the way.
@@ -243,12 +259,18 @@ powershell -ExecutionPolicy Bypass -File android\build.ps1
 powershell -ExecutionPolicy Bypass -File windows\build.ps1
 ```
 
-Both files are then in the folder `dist`. GitHub makes the same build [for every change](https://github.com/sabbirdj/XNOTIX/actions/workflows/build.yml), with the tests before it. If Android Studio or its SDK isn't in the usual place, add `-Studio "D:\Android Studio" -Sdk "D:\Sdk"` to the first command.
+The setup program, the app and its add-on are then in the folder `dist`. GitHub makes the same build [for every change](https://github.com/sabbirdj/XNOTIX/actions/workflows/build.yml), with the tests before it. If Android Studio or its SDK isn't in the usual place, add `-Studio "D:\Android Studio" -Sdk "D:\Sdk"` to the first command.
 
 **Signing.** Without a key, the script makes a test key. Android only installs an update that's signed with the same key as the app before it. If you already have the app from the release page, uninstall it before you install your own build. For an app that you give to others, use your own key, keep a copy of it, and never put it on GitHub. Set its password in `XNOTIX_KEY_PASSWORD`, then:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File android\build.ps1 -Keystore C:\keys\my.keystore -Alias my-key
+```
+
+**The add-on for your own build.** **Get it** downloads the add-on from this project's release, and Android refuses it for an app with another key. Add your own over a USB cable instead, or change its address in [AddOns.kt](android/app/src/main/kotlin/app/xnotix/AddOns.kt):
+
+```powershell
+adb install-multiple -p app.xnotix dist\XNOTIX-Truecaller-addon.apk
 ```
 
 **Updates for your own version.** The widget only takes updates that are signed with the key in `windows/assets/update-key.bin`. To use your own RSA key, put its public half there with `windows\sign-update.ps1 -SaveKey`, change the website's address in [update.rs](windows/src/update.rs) and [Updates.kt](android/app/src/main/kotlin/app/xnotix/Updates.kt), and build the setup program with the key:
@@ -289,8 +311,9 @@ This copy has its own port and settings, so it doesn't touch an installed widget
 
 ```
 android/               the phone app
-  build.ps1            makes dist/XNOTIX.apk
+  build.ps1            makes dist/XNOTIX.apk and its add-ons
   app/src/main/        manifest, Kotlin and resources
+  addons/truecaller/   the add-on that reads names from Truecaller
   libs/                ZXing, which reads QR codes
 windows/               the widget and the setup program
   build.ps1            makes dist/XNOTIX-Setup.exe
