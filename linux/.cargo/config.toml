@@ -1,0 +1,7 @@
+[build]
+target = "x86_64-unknown-linux-musl"
+
+# Rust's own linker and C library. So Windows can build it too, and the program runs on every distribution.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-Ctarget-feature=+crt-static", "-Clink-self-contained=yes"]

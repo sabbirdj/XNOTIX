@@ -1,0 +1,248 @@
+//! New notifications slide in at the edge of the screen and leave by themselves.
+
+use crate::card::CardView;
+use crate::glass::Look;
+use crate::list::{CardList, Entrance, Section};
+use crate::settings::{Animation, From, Place, Screen, Settings};
+use crate::stage::Stage;
+use crate::sys::{self, Area, Window};
+
+pub struct Popup {
+    pub view: CardView,
+    pub conversation: Option<String>,
+    /// Seconds until it leaves. Endless for a call, which leaves when it stops ringing.
+    pub left: f64,
+    /// The widget made it, so it's not on the phone.
+    pub is_own: bool,
+}
+
+pub struct Popups {
+    pub stage: Stage,
+    pub list: CardList,
+    pub shown: Vec<Popup>,
+    /// How much lower than the top of the window the first one is.
+    down: f64,
+    /// The window appears together with its first picture.
+    shows: bool,
+}
+
+impl Popups {
+    pub fn new(window: Window) -> Self {
+        Self { stage: Stage::new(window, "Phone notification"), list: CardList::new(), shown: vec![], down: 0.0, shows: false }
+    }
+
+    /// Puts the window where the settings say. It's as tall as the screen, but only the cards are visible.
+    /// Nothing here depends on where the widget is.
+    pub fn place(&mut self, settings: &Settings, test_place: Option<(i32, i32)>) {
+        const ROOM: f32 = 30.0; // For the shadow and a little swiping.
+        let screens = sys::screens();
+        let Some(screen) = (match settings.screen {
+            Screen::Main => screens.first().copied(),
+            Screen::Pointer => Some(sys::screen_at(sys::pointer())),
+            Screen::Second => screens.get(1).or(screens.first()).copied(),
+            Screen::Third => screens.get(2).or(screens.first()).copied(),
+        }) else {
+            return;
+        };
+        let (area, scale) = (screen.area, sys::scale());
+        let (column, row) = (settings.place.index() % 3, settings.place.index() / 3);
+        let width = settings.popup_width as f32;
+        let edge = (settings.edge_x as f32).min(((area.right - area.left) as f32 / scale - width).max(0.0));
+        let side = if column == 1 { ROOM } else { edge };
+
+        let s = &mut self.stage;
+        s.scale = scale;
+        s.w = ((width + ROOM + side) * scale).round() as i32;
+        s.h = area.bottom - area.top;
+        s.x = match column {
+            0 => area.left,
+            1 => (area.left + area.right - s.w) / 2,
+            _ => area.right - s.w,
+        };
+        s.y = area.top;
+        if let Some((x, y)) = test_place {
+            (s.x, s.y) = (x, y);
+        }
+        s.is_dirty = true;
+
+        let height = s.height() as f64;
+        self.list.left = if column == 2 { ROOM } else { side } as f64;
+        self.list.width = width as f64;
+        self.list.bottom = (row == 2).then_some(height - settings.edge_y + 6.0);
+        self.down = match row {
+            0 => settings.edge_y - 6.0,
+            1 => height * 0.4,
+            _ => 0.0,
+        };
+
+        // The edge that's nearest, unless another one is chosen.
+        let nearest = match (column, row) {
+            (0, _) => From::Left,
+            (2, _) => From::Right,
+            (_, 2) => From::Bottom,
+            _ => From::Top,
+        };
+        let from = if settings.from == From::Auto { nearest } else { settings.from };
+        let is_at_edge = match from {
+            From::Left => column == 0,
+            From::Right => column == 2,
+            From::Top => row == 0,
+            From::Bottom => row == 2,
+            From::Auto => false,
+        };
+        let (x, y) = match from {
+            From::Left => (-1.0, 0.0),
+            From::Right => (1.0, 0.0),
+            From::Bottom => (0.0, 1.0),
+            _ => (0.0, -1.0),
+        };
+        self.list.entrance = Some(Entrance { animation: settings.animation, x, y: y * (1.0 + self.down / 200.0), fades: !is_at_edge });
+    }
+
+    /// About where the first one is on the screen.
+    pub fn first_area(&self) -> Area {
+        const HEIGHT: f32 = 90.0;
+        let top = self.list.bottom.map_or(self.down as f32 + 6.0, |bottom| bottom as f32 - 6.0 - HEIGHT);
+        self.stage.to_screen(crate::gfx::Rect::new(self.list.left as f32, top, self.list.width as f32, HEIGHT))
+    }
+
+    pub fn show(&mut self, popup: Popup, settings: &Settings, test_place: Option<(i32, i32)>) {
+        // A conversation uses one pop-up, which always shows its newest message.
+        self.shown.retain(|p| p.view.key != popup.view.key && (popup.conversation.is_none() || p.conversation != popup.conversation));
+        // They stay together on one screen until the last one is gone.
+        if !self.stage.is_visible {
+            self.place(settings, test_place);
+        }
+        if settings.newest_first { self.shown.insert(0, popup) } else { self.shown.push(popup) };
+        // A call that rings comes first, and the others never push it out.
+        self.shown.sort_by_key(|p| p.view.call.is_none());
+        let calls = self.shown.iter().filter(|p| p.view.call.is_some()).count();
+        let most = calls.max(settings.most as usize);
+        if settings.newest_first {
+            self.shown.truncate(most);
+        } else {
+            let extra = self.shown.len().saturating_sub(most);
+            self.shown.drain(calls..calls + extra);
+        }
+        self.arrange();
+        if !self.stage.is_visible {
+            self.stage.is_visible = true;
+            self.shows = true;
+        }
+    }
+
+    pub fn arrange(&mut self) {
+        self.list.show(self.shown.iter().map(|p| Section { heading: None, cards: vec![p.view.clone()], is_stack: false }).collect(), false);
+        self.stage.is_dirty = true;
+    }
+
+    pub fn remove(&mut self, key: &str) {
+        let before = self.shown.len();
+        self.shown.retain(|p| p.view.key != key);
+        if self.shown.len() != before {
+            self.arrange();
+        }
+    }
+
+    /// Something about a call has changed.
+    pub fn update(&mut self, view: CardView) {
+        if let Some(popup) = self.shown.iter_mut().find(|p| p.view.key == view.key) {
+            popup.view = view;
+            self.arrange();
+        }
+    }
+
+    /// The button on this pop-up says whether its code was copied.
+    pub fn set_copied(&mut self, key: &str, worked: bool) {
+        for popup in self.shown.iter_mut().filter(|p| p.view.key == key) {
+            popup.view.copied = Some(worked);
+        }
+        self.arrange();
+    }
+
+    /// Pop-ups whose code was copied leave. The others can be pressed again.
+    pub fn forget_copied(&mut self) {
+        self.shown.retain(|p| p.view.copied != Some(true));
+        for popup in &mut self.shown {
+            popup.view.copied = None;
+        }
+        self.arrange();
+    }
+
+    pub fn remove_all(&mut self) {
+        self.shown.clear();
+        self.arrange();
+    }
+
+    /// Time passes. They stay while the pointer is on one, so there's time to read or click.
+    pub fn count_down(&mut self, seconds: f64, settings: &Settings) {
+        let is_paused = settings.pause_on_hover && self.stage.hover.is_some() || self.stage.press.is_some();
+        if is_paused || settings.seconds == 0.0 {
+            return;
+        }
+        for popup in &mut self.shown {
+            popup.left -= seconds;
+        }
+        let before = self.shown.len();
+        self.shown.retain(|p| p.left > 0.0);
+        if self.shown.len() != before {
+            self.arrange();
+        }
+    }
+
+    pub fn in_list(&self, x: f32, y: f32) -> (f64, f64) {
+        (x as f64, y as f64 - self.down)
+    }
+
+    pub fn is_moving(&self) -> bool {
+        self.stage.is_visible && self.list.is_moving()
+    }
+
+    pub fn step(&mut self, seconds: f64) {
+        self.list.step(seconds);
+        self.stage.is_dirty = true;
+    }
+
+    pub fn draw(&mut self, look: &Look) {
+        if !self.stage.is_visible {
+            return;
+        }
+        if self.list.is_empty() {
+            self.hide();
+            return;
+        }
+        let view = crate::gfx::Rect::new(0.0, 0.0, self.stage.width(), self.stage.height());
+        let up = -self.down as f32;
+        let spots = self.list.spots(up, view);
+        self.stage.set_spots(spots);
+        let hover = self.stage.hover.clone();
+        let list = &mut self.list;
+        if self.stage.draw(look, |canvas, panes| list.draw(canvas, look, panes, up, view, hover.as_ref())) {
+            self.stage.present();
+            if std::mem::take(&mut self.shows) {
+                sys::show(self.stage.window, false);
+            }
+        } else {
+            self.list.forget_drawings();
+        }
+    }
+
+    fn hide(&mut self) {
+        self.stage.is_visible = false;
+        (self.stage.hover, self.stage.press) = (None, None);
+        self.shows = false;
+        sys::hide(self.stage.window);
+        self.stage.set_spots(vec![]);
+        self.stage.drop_drawings();
+    }
+}
+
+/// Whether the choice of an edge means anything.
+pub fn uses_edge(animation: Animation) -> bool {
+    animation == Animation::Slide
+}
+
+/// The middle of the screen has no edge nearby.
+pub fn has_side(place: Place) -> bool {
+    place.index() % 3 != 1
+}

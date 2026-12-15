@@ -1,0 +1,6 @@
+/target/
+/dist/
+*.keystore
+*.jks
+pairing-code.txt
+settings.json

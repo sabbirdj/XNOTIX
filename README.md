@@ -4,9 +4,10 @@
 
 # XNOTIX
 
-**Your Android phone's notifications on Windows, as glass cards with smooth motion. Straight over your own Wi-Fi.**
+**Your Android phone's notifications on Windows and Linux, as glass cards with smooth motion. Straight over your own Wi-Fi.**
 
 ![Windows 11](https://img.shields.io/badge/Windows-11-0a78e6)
+![Linux](https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-e8710a)
 ![Android 10+](https://img.shields.io/badge/Android-10%2B-23813c)
 ![Rust](https://img.shields.io/badge/widget-Rust-b7410e)
 ![Kotlin](https://img.shields.io/badge/app-Kotlin-7f52ff)
@@ -18,7 +19,7 @@
 
 </div>
 
-XNOTIX has two parts: a small widget for Windows and an app for Android. They talk to each other **directly over your own Wi-Fi**, encrypted. There's no account and no Bluetooth, and your notifications never go over the internet.
+XNOTIX has two parts: a small widget for Windows or [Linux](linux/README.md) and an app for Android. They talk to each other **directly over your own Wi-Fi**, encrypted. There's no account and no Bluetooth, and your notifications never go over the internet.
 
 ## See it move
 
@@ -46,7 +47,7 @@ XNOTIX has two parts: a small widget for Windows and an app for Android. They ta
 
 **In the background**
 
-- Uses about 28 MB of memory, and no processor time while nothing moves.
+- Uses about 28 MB of memory on Windows, and no processor time while nothing moves.
 - **Connects again by itself** after Wi-Fi was gone, the PC slept, or your router gave it another address.
 - Delivers what you missed during a short gap.
 - **Updates itself with one click**, if you want that. It only installs versions with the project's own signature.
@@ -59,9 +60,13 @@ XNOTIX has two parts: a small widget for Windows and an app for Android. They ta
 
 ## Install
 
-You need a PC with Windows 11 and a phone with Android 10 or newer, both in the same network. The PC can also be connected by cable. Windows 10 should work, but nobody has tested it yet.
+You need a PC with Windows 11 or Linux and a phone with Android 10 or newer, both in the same network. The PC can also be connected by cable. Windows 10 should work, but nobody has tested it yet.
 
 ### 1. On the PC
+
+**Linux:** download [**XNOTIX-Linux.deb**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX-Linux.deb) for Debian, Ubuntu, Linux Mint and their relatives, or [**XNOTIX-Linux.tar.gz**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX-Linux.tar.gz) for every other system. The [page about Linux](linux/README.md) has the steps, and what's different there. Then go on [with the phone](#2-on-the-phone).
+
+**Windows:**
 
 1. Download [**XNOTIX-Setup.exe**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX-Setup.exe) and open it. Everything else is on the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest).
 2. Click **Install**. XNOTIX asks whether it may look for new versions once a day. You can change that at any time.
@@ -112,9 +117,17 @@ The release page shows the SHA-256 of each file. This shows the one of your file
 Get-FileHash "$HOME\Downloads\XNOTIX-Setup.exe"
 ```
 
-The setup program, the app and its add-on are signed with the project's own key. Android only installs an update or an add-on of the app that has the same signature, and the widget checks the same before it opens a new setup program.
+On Linux:
+
+```bash
+sha256sum ~/Downloads/XNOTIX-Linux.deb
+```
+
+The setup program, the program for Linux, the app and its add-on are signed with the project's own key. Android only installs an update or an add-on of the app that has the same signature, and the widget checks the same before it installs a new version.
 
 ### Update and remove
+
+This is about Windows and the phone. The [page about Linux](linux/README.md#update) has its own steps.
 
 - **Update:** from version 1.1.0 on, XNOTIX tells you when there's a new one, if you allowed it to look. On the PC, click **Install it** under **Updates** in the control center. On the phone, tap **Update** in the app. Your settings and the pairing stay, and so does the add-on for Truecaller if you have it. You can also open the newer setup program or APK yourself, as before.
 - **From 1.0.0:** that version can't look for new ones yet, so install 1.1.0 by hand once, on the PC and on the phone.
@@ -172,7 +185,7 @@ Notifications are private, so here is exactly what happens with them.
 - **They only go from your phone to your PC**, never to a server. There are no ads, no account and no statistics about you.
 - **They're encrypted on the way** with AES-256-GCM. The key comes from a random pairing code with 80 bits, which your PC makes and your phone scans. Recorded messages can't be replayed, changed or put in another order.
 - **They're never saved on the PC.** The history is only kept in memory, and you can turn it off.
-- **The pairing code is saved encrypted** on the PC, so only your Windows account can read it. On the phone it's in the app's own private storage.
+- **The pairing code is saved encrypted** on the PC, so only your Windows account can read it. On Linux it's in a file that only your user may open, but not encrypted. On the phone it's in the app's own private storage.
 - **The firewall rule is narrow:** one port, for this program, and only for devices in your own network.
 - **One-time codes stay hidden until you decide otherwise.** Android 15 and newer hide messages with codes from apps like this one. **Show one-time codes** in the phone app changes that, and turns it off again too. Then everyone who can see your PC's screen can also see the codes.
 - **It only looks for updates if you say yes.** Then both parts ask xeroxviper.tech once a day whether there's a newer version, and send nothing but the version you have. Before the widget opens a new version, it checks the project's signature and that the version is really newer. So even somebody who takes over the website can't give you another program.
@@ -198,6 +211,8 @@ Found a program that's signed in this project's name but doesn't belong to it, o
 
 ## Something doesn't work?
 
+For the widget on Linux, also look [on its own page](linux/README.md#something-doesnt-work).
+
 | Problem | Try this |
 |---|---|
 | The phone says **Looking for your PC** | Are both in the same network? A guest Wi-Fi often keeps devices apart. |
@@ -221,7 +236,7 @@ flowchart LR
   subgraph phone [Android phone]
     A[Any app] -->|notification| B[XNOTIX app]
   end
-  subgraph pc [Windows PC]
+  subgraph pc [Your PC]
     C[XNOTIX widget] --> D[Cards and pop-ups]
   end
   B <-->|"Your Wi-Fi, encrypted<br>port 45871"| C
@@ -230,11 +245,13 @@ flowchart LR
 - The **phone app** gets every notification from Android and opens a connection to the PC. If the PC has a new address, it asks for it in the network. Only a PC with the same pairing code can give a valid answer.
 - The **widget** waits for the phone, groups what arrives, applies your rules and draws everything. When you clear something, it tells the phone.
 - The **add-on for Truecaller** is an extra piece of the phone app, an Android feature split. Its accessibility service reads the name in Truecaller's window while a number rings that isn't in your contacts, and the app sends it with the call.
-- The **setup program** is one file with both parts inside. It installs for your user only. An update is the same file: the widget gets it, checks its signature and starts it.
+- The **setup program** for Windows is one file with both parts inside. It installs for your user only. An update is the same file: the widget gets it, checks its signature and starts it.
 
-The widget uses Windows' own functions directly, without a web view or a UI framework. All motion comes from springs, so it can be interrupted at any time. The [full build guide](docs/full_build.md) describes every part in words: the protocol, all sizes and colors, the rules, the tests, and the mistakes made along the way.
+The widget for Windows uses Windows' own functions directly, without a web view or a UI framework. The one for Linux is a program of its own with the same look and rules, and draws everything itself. All motion comes from springs, so it can be interrupted at any time. The [full build guide](docs/full_build.md) describes every part in words: the protocol, all sizes and colors, the rules, the tests, and the mistakes made along the way.
 
 ## Build it yourself
+
+This is about the widget for Windows and the phone app. The one for Linux only needs Rust, see [its own page](linux/README.md#build-it-yourself).
 
 You need a Windows PC and these tools. The phone app doesn't need Gradle, because its script calls the Android tools directly.
 
@@ -317,7 +334,7 @@ android/               the phone app
   libs/                ZXing, which reads QR codes
 windows/               the widget and the setup program
   build.ps1            makes dist/XNOTIX-Setup.exe
-  sign-update.ps1      signs it, so that older versions accept it as an update
+  sign-update.ps1      signs it, so that older versions accept it as an update. The program for Linux too.
   src/                 one file for each job
     phone.rs           the connection to the phone
     store.rs           which notifications there are, and how they're grouped
@@ -328,6 +345,8 @@ windows/               the widget and the setup program
     glass.rs spring.rs the glass and the motion
     update.rs          looking for new versions, and checking them
     setup.rs install.rs firewall.rs   the setup program
+linux/                 the widget for Linux, with the same files for the same jobs
+  package.sh           makes dist/XNOTIX-Linux.deb and dist/XNOTIX-Linux.tar.gz
 .github/workflows/     builds and tests every change on GitHub
 docs/
   full_build.md        how everything is made, in words
@@ -342,6 +361,7 @@ tools/demo-phone.js    a pretend phone for trying things out
 - More than one phone at a time
 - iPhones, because iOS doesn't let an app read the notifications of other apps
 - Tests on Windows 10, with several screens, and with high contrast
+- On Linux: typing Chinese, Japanese or Korean in the control center, and tests with Fedora, Arch and others
 
 Ideas, problems and pull requests are welcome. Please don't post your pairing code or pictures with real notifications.
 

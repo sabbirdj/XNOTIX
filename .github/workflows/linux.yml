@@ -1,0 +1,52 @@
+# Builds the widget for Linux from this source code, runs the tests, and packs it.
+# The files from here don't have the signature that updates need, so they are for trying out.
+name: Build for Linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test for Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get the version of Rust that this project uses
+        run: rustup toolchain install
+
+      - name: Run the tests
+        # The names of failed tests also go to the page of the build, where everybody can see them.
+        run: |
+          set +e
+          cargo test --locked 2>&1 | tee "$RUNNER_TEMP/lines.txt"
+          code=${PIPESTATUS[0]}
+          grep -E '^test .* FAILED$|panicked at' "$RUNNER_TEMP/lines.txt" | sed 's/^/::error::/'
+          exit "$code"
+
+      - name: Build the widget
+        run: cargo build --release --locked
+
+      - name: Pack it, and show what was built
+        run: bash package.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: XNOTIX-Linux
+          path: linux/dist
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=XNOTIX
+GenericName=Phone notifications
+Comment=Shows the notifications of your Android phone
+Exec=xnotix
+Icon=xnotix
+Terminal=false
+Categories=Utility;
+Keywords=phone;android;notifications;
+StartupWMClass=xnotix

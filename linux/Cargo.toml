@@ -1,0 +1,65 @@
+[package]
+name = "xnotix"
+version = "1.2.7"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+description = "Shows the notifications of an Android phone on the Linux desktop"
+
+[[bin]]
+name = "XNOTIX"
+path = "src/main.rs"
+
+[features]
+# For tests: windows write what they show to a file, and a test copy can have its own website and key.
+snapshots = []
+
+# Everything is written in Rust. So the finished program is a single file that needs no libraries,
+# and Windows can build it too.
+[dependencies]
+accesskit = "0.25"
+accesskit_unix = "0.24"
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+base64 = "0.22"
+cosmic-text = { version = "0.19", default-features = false, features = ["fontconfig", "std", "swash"] }
+flate2 = "1"
+getrandom = "0.4"
+if-addrs = "0.16"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+jxl-oxide = { version = "0.12", default-features = false }
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+rsa = { version = "0.10", default-features = false }
+rustix = { version = "1", features = ["event", "fs", "net", "pipe", "process", "system"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-graviola = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.11", default-features = false }
+signal-hook-registry = "1"
+# The same version that cosmic-text uses.
+skrifa = { version = "0.40", default-features = false, features = ["std"] }
+tiny-skia = "0.12"
+unicode-normalization = "0.1"
+unicode-segmentation = "1"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+x11rb = { version = "0.14", features = ["cursor", "randr", "resource_manager", "shape", "xfixes", "xinput"] }
+xkeysym = "0.2"
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[dev-dependencies]
+getrandom = { version = "0.4", features = ["sys_rng"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Cards are drawn often, so tests should not be slow either.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

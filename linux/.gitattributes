@@ -1,0 +1,6 @@
+# These are read on Linux, where the line ends of Windows are errors.
+* text=auto eol=lf
+*.ico binary
+*.bin binary
+*.ttf binary
+*.png binary

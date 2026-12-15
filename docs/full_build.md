@@ -2,7 +2,7 @@
 
 How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes **XNOTIX 1.2.7**: the widget, its setup program, the phone app (version code 19) and its add-on for Truecaller. It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.2.7**: the widget, its setup program, the phone app (version code 19), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -25,6 +25,7 @@ Part 8 lists the mistakes that cost the most time. Read it before you start, not
 7. Testing
 8. Mistakes to avoid
 9. What isn't built yet
+10. The widget for Linux
 
 ---
 
@@ -254,6 +255,7 @@ project\
   PRIVACY.md                   what is sent and saved, see 3.23
   THIRD-PARTY-NOTICES.md       the libraries and their licenses
   .github\workflows\build.yml  builds and tests every change on GitHub, see 5.10
+  .github\workflows\linux.yml  the same for Linux, see 10.6
   .gitignore  .gitattributes   keep keys, pairing codes and built files out of Git
   windows\                     the widget and the setup program
     .cargo\config.toml         see 2.1
@@ -265,6 +267,7 @@ project\
     assets\app.ico             16, 20, 24, 32, 40, 48, 64 and 256 pixels
     assets\update-key.bin      the public half of the key that signs updates, see 3.24
     src\                       one file for each job, see the table in Part 3
+  linux\                       the widget for Linux, see Part 10
   android\
     build.ps1                  builds the APK, see 5.9
     libs\zxing-core-3.5.0.jar  from 2.2
@@ -1533,12 +1536,13 @@ The port is added to the address only if it isn't 45871, with `%3A` for the colo
 
 ## 4.6 What the website answers
 
-Both programs ask the same website, at its address followed by `/api/updates/xnotix/` and `windows` or `android`. They add `?current=` and the version they have. Any website that answers like this will do.
+All programs ask the same website, at its address followed by `/api/updates/xnotix/` and `windows`, `linux` or `android`. They add `?current=` and the version they have. Any website that answers like this will do.
 
 | Answer | Meaning |
 |---|---|
 | 204, empty | There's nothing newer |
 | 200, JSON | The newest version, with the values below |
+| 404 | There's no version for this system |
 | Anything else | A problem |
 
 | Value | |
@@ -2330,5 +2334,102 @@ Each of these really happened while building it, or was found while testing.
 - Tests of the step for one-time codes on real phones of different makers.
 - Tests with several screens, high contrast, a real touchpad, a real screen reader and Windows 10.
 - More than one phone at a time.
+- For Linux, see 10.8.
 
 **What differs in every copy, on purpose:** the pairing code, the phone app's signing key, and the glass, because it shows your own wallpaper.
+
+---
+
+# Part 10. The widget for Linux
+
+Since 16 December 2026 there's a widget for Linux too, with the version 1.2.7. It's a program of its own in the folder `linux`. It shares no code with the one for Windows, so work on one can't break the other. Only the public half of the signing key is used by both.
+
+**The goal was the same widget, not a similar one.** So everything in Parts 3 and 4 applies: sizes, colors, springs, texts, rules, pages, the protocol and the port. This part only has what's different. Build the Windows one first, or at least read Part 3.
+
+## 10.1 Fixed decisions
+
+- **One file that runs everywhere.** Rust's target `x86_64-unknown-linux-musl`, fully static, linked with `rust-lld`. Every library is written in Rust, so there's nothing to install next to it, and it can also be built on Windows. The file has about 13.8 MB, because it brings its own drawing, encryption and letters.
+- **X11, also on Wayland.** Wayland doesn't let a program choose where its windows are, and a widget at the edge of the screen can't do without that. On Wayland it runs through XWayland, which practically every desktop brings along.
+- **No toolkit.** GTK and Qt look different on every system, and neither is written in Rust.
+- **Drawing without the graphics card**, as on Windows.
+
+## 10.2 What takes the place of Windows
+
+| On Windows | On Linux |
+|---|---|
+| Direct2D | `tiny-skia` for shapes, drawn into memory |
+| DirectWrite, Segoe UI | `cosmic-text`. Segoe UI if it's installed, otherwise Selawik, which is inside the program. Microsoft made it with the same widths, so all lines break in the same places. License: SIL Open Font License 1.1. |
+| The icon font | The same icons, drawn as shapes. Windows' font may not be given away. |
+| Color emoji | The system's emoji font, as pictures or as shapes, depending on the font |
+| Windows and input | `x11rb`, with windows that can be see-through |
+| Menus and text fields | Drawn by the widget, after the ones of Windows 11 |
+| The icon next to the clock | `ksni`, which speaks the StatusNotifierItem protocol |
+| Screen readers | `accesskit_unix` |
+| Encryption | `aes-gcm`, `sha2`, `rsa`, and `rustls` with `graviola` for the website |
+| Windows' sounds | Ten sounds that the widget makes itself, and the ones of the desktop. They're played by `pw-play`, `paplay` or `aplay`, whichever is there first. |
+| The encrypted pairing code | In `settings.json`, which only the user may open. Linux has no encryption for this on every desktop. Say so in the README and the privacy policy. |
+| Start with Windows | A file in `~/.config/autostart` |
+| The setup program | The packages from 10.5, and the options `--install` and `--uninstall` |
+
+## 10.3 Asking the desktop
+
+Every desktop keeps its theme and wallpaper somewhere else. Ask in this order, and look again when one of the files changes:
+
+- **Light or dark:** the settings portal. If it doesn't answer: on KDE Plasma whether the window color in its own file is dark, everywhere else `gsettings`, where also a theme with "dark" in its name counts.
+- **The wallpaper for the glass:** GNOME, Cinnamon and MATE say it through `gsettings`, Plasma, Xfce and LXQt in their own files. If there's no picture, use the desktop's background color.
+- **Whether the screen is locked:** the session of `systemd`, and on KDE Plasma also its screen saver service. Don't wait longer than 0.4 seconds for the answer.
+
+## 10.4 What was hard
+
+These cost the most time. Check each of them on GNOME and on KDE Plasma, on Wayland and on X11.
+
+- **Menus on Wayland stay open when you click somewhere else**, because nobody hears about clicks on other programs. Put a window that can't be seen behind the menu, one pixel smaller than all screens together. If it covers everything, GNOME takes it for a program in full screen and hides its bar.
+- **GNOME says "is ready" instead of opening a window.** Desktops compare the time of the last click with the one the window gives. Ask the screen's server for its time first, and send that question off right away, or the widget waits forever.
+- **The icon's menu must have its entries from the start.** GNOME never asks again for a menu that was empty once.
+- **Pop-ups must not take the keyboard.** Type into another program while one slides in.
+- **The key that shows the widget** works everywhere on X11. Wayland only lets the desktop do that. So there's the option `--toggle`, which people can put on a key in their desktop's settings.
+- **Full screen** is only known for programs on X11 and XWayland.
+- **The program's own path** ends in "(deleted)" after an update has replaced the file. Take that off before you start it again.
+
+## 10.5 Packages
+
+A script packs the finished program twice, with the same program in both:
+
+| File | For | Updates |
+|---|---|---|
+| `XNOTIX-Linux.deb` | Debian, Ubuntu and their relatives, for the whole PC | Install the new one over the old one. The widget can't replace a file that belongs to the system. |
+| `XNOTIX-Linux.tar.gz` | Every other Linux, for one user, with `--install` | One click in the control center |
+
+Both have the program, an entry for the desktop's menu, the icon, the license and the notices. The names have no version in them, so a link to the newest release always works. The script needs Debian's or Ubuntu's own tools, and also runs in WSL. It refuses a program with the feature `snapshots`, and one whose version or signature doesn't fit the source code.
+
+**Signed updates.** The signature from 3.24 goes to the end of the program, before it's packed. Linux doesn't mind the extra bytes. `sign-update.ps1` does this as well, and gets the version as an option, because a program for Linux doesn't say its own. The website offers the `.tar.gz` to the widget, which then:
+
+1. Compares the SHA-256 of the file with the one the website gave.
+2. Takes the program out of it, in memory only and never more than 100 MB.
+3. Checks the signature, the version inside of it, and that this version is newer.
+4. Puts it in the place of the old one in a single step, and starts again.
+
+The widget only looks for updates after somebody has switched that on, or clicks **Check now**.
+
+## 10.6 Building on GitHub
+
+A second workflow builds it on GitHub's Ubuntu 24.04, with the tests first, and keeps both packages for 14 days. They have no signature, so they're for trying out. It's separate from the one in 5.10, so one can fail without stopping the other.
+
+## 10.7 Testing
+
+The unit tests run on Linux only, also in WSL and without a screen. For everything else you need real desktops. The pretend phone from 7.1 works here too.
+
+- [ ] GNOME and KDE Plasma on Wayland, KDE Plasma and Xfce on X11: the place, the glass, opening the stack, swiping, menus, the icon and its menu, the control center, dark mode.
+- [ ] The scale at 150%, and two screens.
+- [ ] Record the sound instead of listening to it: the chime plays once, the ringtone repeats.
+- [ ] Install both packages, start from the desktop's menu, sign out and in, and remove them again.
+- [ ] 7.6 with a test key: a genuine update goes in. One with another key, an old version under a new number and a file that isn't packed are refused, and nothing changes.
+
+In WSL, Linux may share Windows' network address. Give a test copy its own port there, or it meets the installed widget.
+
+## 10.8 What isn't built yet
+
+- Typing Chinese, Japanese or Korean in the control center. Showing it works.
+- The key that shows the widget, through the desktop's own question on Wayland.
+- Programs for ARM.
+- Tests with Fedora, Arch and others, with a real screen reader, and with several real screens.

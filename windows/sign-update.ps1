@@ -1,15 +1,17 @@
-# Signs a setup program, so that installed widgets accept it as an update. Windows' own signature is a
-# different one. build.ps1 does this when it knows the key.
+# Signs a setup program for Windows, or the program for Linux, so that installed widgets accept it as an update.
+# Windows' own signature is a different one. build.ps1 does this when it knows the key.
 #
 #   $env:XNOTIX_KEY_PASSWORD = '...'
 #   powershell -ExecutionPolicy Bypass -File windows\sign-update.ps1 -File dist\XNOTIX-Setup.exe -Keystore my.keystore
 #
 #   -File [file]        the setup program. Its own version goes into the signature.
+#                       For Linux: the program, before linux\package.sh packs it.
+#   -Version [version]  only for Linux, because a program for it doesn't say its version
 #   -Keystore [file]    the RSA key, also read from XNOTIX_KEYSTORE. The same one that signs the phone app.
 #   -SaveKey            don't sign, but put the public part of the key into assets\update-key.bin. Widgets built
 #                       after that only accept updates with this key.
 
-param([string]$File, [string]$Keystore = $env:XNOTIX_KEYSTORE, [switch]$SaveKey)
+param([string]$File, [string]$Version, [string]$Keystore = $env:XNOTIX_KEYSTORE, [switch]$SaveKey)
 
 $ErrorActionPreference = 'Stop'
 $publicKey = Join-Path $PSScriptRoot 'assets\update-key.bin'
@@ -36,18 +38,23 @@ $ascii = [Text.Encoding]::ASCII
 $mark = $ascii.GetBytes('XNOTIXup')
 $bytes = [IO.File]::ReadAllBytes($path)
 if ($ascii.GetString($bytes, $bytes.Length - $mark.Length, $mark.Length) -ceq 'XNOTIXup') { throw 'This file is signed already.' }
-if ((Get-AuthenticodeSignature -LiteralPath $path).Status -ne 'NotSigned') {
-    throw 'This file has a Windows signature, which would break. The update signature has to go inside of it then.'
+if ([BitConverter]::ToString($bytes, 0, 4) -eq '7F-45-4C-46') {
+    if (-not $Version) { throw 'Say which version this program for Linux is with -Version.' }
+} else {
+    if ($Version) { throw 'This is no program for Linux. It says its version itself.' }
+    if ((Get-AuthenticodeSignature -LiteralPath $path).Status -ne 'NotSigned') {
+        throw 'This file has a Windows signature, which would break. The update signature has to go inside of it then.'
+    }
+    $Version = [Diagnostics.FileVersionInfo]::GetVersionInfo($path).ProductVersion.Trim()
 }
-$version = [Diagnostics.FileVersionInfo]::GetVersionInfo($path).ProductVersion.Trim()
-if ($version -notmatch '^\d+(\.\d+)+$' -or $version.Length -gt 16) { throw "The version $version can't be used." }
+if ($Version -notmatch '^\d+(\.\d+)+$' -or $Version.Length -gt 16) { throw "The version $Version can't be used." }
 
 # The file, its version in 16 bytes, the signature of both, and a mark at the very end.
 $data = New-Object IO.MemoryStream
 $data.Write($bytes, 0, $bytes.Length)
-$data.Write($ascii.GetBytes($version.PadRight(16, [char]0)), 0, 16)
+$data.Write($ascii.GetBytes($Version.PadRight(16, [char]0)), 0, 16)
 $signature = $rsa.SignData($data.ToArray(), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pss)
 $data.Write($signature, 0, $signature.Length)
 $data.Write($mark, 0, $mark.Length)
 [IO.File]::WriteAllBytes($path, $data.ToArray())
-"Signed as an update to version $version"
+"Signed as an update to version $Version"
