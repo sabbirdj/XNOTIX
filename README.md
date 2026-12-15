@@ -54,6 +54,8 @@ XNOTIX has two parts: a small widget for Windows and an app for Android. They ta
 
 <img src="docs/images/popups.png" alt="Pop-ups from two people, and one with a button that copies a one-time code.">
 
+<img src="docs/images/calls.png" alt="A call pops up above a message, with buttons to decline it and to silence the phone. After Silence, the call waits above the stack.">
+
 ## Install
 
 You need a PC with Windows 11 and a phone with Android 10 or newer, both in the same network. The PC can also be connected by cable. Windows 10 should work, but nobody has tested it yet.
@@ -142,6 +144,7 @@ Open the stack and click the gear, or right-click the icon next to the clock. Ev
 | **Animation** | Slide, pop, drop, fade or none, where pop-ups come from, speed and bounce |
 | **Pop-ups** | How long they stay, how many at once, how much they show, what a click and a swipe do |
 | **Sound** | Which sound, and how long to wait before the next one |
+| **Calls** | Show calls while they ring, ring on this PC too, show calls during quiet time, try an example |
 | **Quiet time** | Now or at set times, and who or what still comes through |
 | **Apps** | For each app: pop-ups, sound, hidden text, important, or leave it out |
 | **Rules** | Do something special with notifications that contain certain words |
@@ -149,7 +152,7 @@ Open the stack and click the gear, or right-click the icon next to the clock. Ev
 | **Widget and system** | When things become a stack, start with Windows, a key that shows the widget, reset |
 | **Updates** | See what's new and install it, look for updates now or once a day |
 
-<img src="docs/images/control-center-pages.png" alt="The pages Pop-ups, Updates, Quiet time and Apps.">
+<img src="docs/images/control-center-pages.png" alt="The pages Pop-ups, Calls, Quiet time and Apps.">
 
 ## Privacy and security
 
