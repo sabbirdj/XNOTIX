@@ -24,11 +24,14 @@ pub struct Popups {
     down: f64,
     /// The window appears together with its first picture.
     shows: bool,
+    /// Where the pointer was first noticed since a pop-up came, and whether it has moved there since.
+    pointer_came_at: Option<(f32, f32)>,
+    has_pointer_moved: bool,
 }
 
 impl Popups {
     pub fn new(window: Window) -> Self {
-        Self { stage: Stage::new(window, "Phone notification"), list: CardList::new(), shown: vec![], down: 0.0, shows: false }
+        Self { stage: Stage::new(window, "Phone notification"), list: CardList::new(), shown: vec![], down: 0.0, shows: false, pointer_came_at: None, has_pointer_moved: false }
     }
 
     /// Puts the window where the settings say. It's as tall as the screen, but only the cards are visible.
@@ -109,6 +112,9 @@ impl Popups {
     pub fn show(&mut self, popup: Popup, settings: &Settings, test_place: Option<(i32, i32)>) {
         // A conversation uses one pop-up, which always shows its newest message.
         self.shown.retain(|p| p.view.key != popup.view.key && (popup.conversation.is_none() || p.conversation != popup.conversation));
+        if !self.is_pointed_at() {
+            (self.pointer_came_at, self.has_pointer_moved) = (None, false);
+        }
         // They stay together on one screen until the last one is gone.
         if !self.stage.is_visible {
             self.place(settings, test_place);
@@ -174,9 +180,20 @@ impl Popups {
         self.arrange();
     }
 
-    /// Time passes. They stay while the pointer is on one, so there's time to read or click.
+    /// Follows the pointer. The system also tells about one that rests where a pop-up appears.
+    pub fn point_at(&mut self, x: f32, y: f32) {
+        self.has_pointer_moved |= *self.pointer_came_at.get_or_insert((x, y)) != (x, y);
+        self.stage.point_at(x, y);
+    }
+
+    /// A pointer that only rests there doesn't count. Otherwise one would stay during a whole film.
+    fn is_pointed_at(&self) -> bool {
+        self.stage.hover.is_some() && self.has_pointer_moved
+    }
+
+    /// Time passes. They stay while somebody points at one, so there's time to read or click.
     pub fn count_down(&mut self, seconds: f64, settings: &Settings) {
-        let is_paused = settings.pause_on_hover && self.stage.hover.is_some() || self.stage.press.is_some();
+        let is_paused = settings.pause_on_hover && self.is_pointed_at() || self.stage.press.is_some();
         if is_paused || settings.seconds == 0.0 {
             return;
         }
@@ -245,4 +262,43 @@ pub fn uses_edge(animation: Animation) -> bool {
 /// The middle of the screen has no edge nearby.
 pub fn has_side(place: Place) -> bool {
     place.index() % 3 != 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gfx::Rect;
+    use crate::spot::{Hit, Spot};
+
+    #[test]
+    fn a_resting_pointer_does_not_hold_them() {
+        let settings = Settings { seconds: 6.0, ..Default::default() };
+        let popup = |key: &str| Popup { view: CardView { key: key.into(), ..Default::default() }, conversation: None, left: 6.0, is_own: false };
+        let mut popups = Popups::new(Window::default());
+        popups.stage.is_visible = true; // Nothing here needs a screen then.
+        popups.show(popup("first"), &settings, None);
+        popups.stage.spots = vec![Spot::button(Hit::Card("first".into()), Rect::new(0.0, 0.0, 300.0, 90.0), "")];
+
+        // It appears where the pointer rests. That can be told more than once.
+        popups.point_at(50.0, 50.0);
+        popups.point_at(50.0, 50.0);
+        popups.count_down(5.0, &settings);
+        assert_eq!(popups.shown[0].left, 1.0);
+
+        // Somebody points at it, and goes on reading while another one comes.
+        popups.point_at(51.0, 50.0);
+        popups.show(popup("second"), &settings, None);
+        popups.count_down(5.0, &settings);
+        assert_eq!(popups.shown.len(), 2);
+
+        popups.stage.pointer_left();
+        popups.count_down(5.0, &settings);
+        assert_eq!(popups.shown.iter().map(|p| p.view.key.as_str()).collect::<Vec<_>>(), ["second"]);
+
+        // For a new one, where the pointer was before doesn't matter.
+        popups.show(popup("third"), &settings, None);
+        popups.point_at(51.0, 50.0);
+        popups.count_down(5.0, &settings);
+        assert_eq!(popups.shown.iter().map(|p| p.view.key.as_str()).collect::<Vec<_>>(), ["third"]);
+    }
 }

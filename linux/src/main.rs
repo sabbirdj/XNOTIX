@@ -1,6 +1,7 @@
 //! Shows the notifications of an Android phone on the Linux desktop.
 //!
 //!   --hidden              start next to the clock, without showing the widget
+//!   --startup             the same, but only if it was hidden when it was last used. For the start after signing in.
 //!   --toggle              show or hide the widget that's already running, for a key of the desktop
 //!   --quit                close the widget that's already running
 //!   --install             put the widget into your own programs, and start it from there
@@ -65,6 +66,7 @@ pub struct Options {
     pub port: u16,
     pub is_local: bool,
     pub is_hidden: bool,
+    pub is_startup: bool,
     pub opens_control: bool,
     pub data: Option<PathBuf>,
     pub test: Option<PathBuf>,
@@ -84,6 +86,7 @@ impl Options {
             port: value("--port").and_then(|p| p.parse().ok()).unwrap_or(phone::DEFAULT_PORT),
             is_local: has("--local"),
             is_hidden: has("--hidden"),
+            is_startup: has("--startup"),
             opens_control: has("--control"),
             data: value("--data").map(PathBuf::from),
             test: value("--test").map(PathBuf::from),
@@ -211,6 +214,9 @@ fn main() -> ExitCode {
 
     if let Err(problem) = sys::connect() {
         return fail(&problem);
+    }
+    if options.data.is_none() && options.test.is_none() {
+        settings::renew_start_file();
     }
     desktop::start();
     hear_signals();

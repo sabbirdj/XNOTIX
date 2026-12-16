@@ -2,6 +2,8 @@
 target = "x86_64-pc-windows-gnullvm"
 
 # Rust's own linker and libraries, so neither Visual Studio nor MinGW is needed.
+# The last flag makes Windows take its libraries only from its own folder. Otherwise a fake one next to the setup
+# program, for example in Downloads, would run with it.
 [target.x86_64-pc-windows-gnullvm]
 linker = "rust-lld"
-rustflags = ["-Ctarget-feature=+crt-static", "-Clink-self-contained=yes"]
+rustflags = ["-Ctarget-feature=+crt-static", "-Clink-self-contained=yes", "-Clink-arg=-Xlink=/dependentloadflag:0x800"]

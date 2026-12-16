@@ -2,7 +2,7 @@
 
 How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes **XNOTIX 1.2.7**: the widget, its setup program, the phone app (version code 19), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.2.8**: the widget, its setup program, the phone app (version code 20), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -85,8 +85,8 @@ These were chosen by the owner of the project. Keep them.
 
 - New notifications slide in at the edge of the screen (top left by default) and leave after 6 seconds. Their place has nothing to do with the widget's.
 - At most 3 at once. One pop-up per conversation, which always shows its newest message.
-- They wait while the pointer is on one. Swipe to either side to hide. Click to open the widget.
-- None while a full-screen app or game runs, during a presentation, while the PC is locked, or while the widget is kept on top and shows anyway.
+- They wait while somebody points at one. A pointer that only rests where one appears doesn't count. Swipe to either side to hide. Click to open the widget.
+- Over full-screen apps and games too, unless that's switched off. A slide show is one of them, so the README says to turn on Do not disturb before presenting. None while Windows' own presentation mode is on, while the PC is locked, or while the widget is kept on top and shows anyway.
 - A call stays until it stops ringing, and the other pop-ups come below it. Only its buttons do something, so it can't be lost with a click.
 - The PC only declines and silences. Answering and talking happen on the phone.
 
@@ -197,6 +197,7 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 1.2.8 | Pop-ups show over full-screen apps unless that's switched off. After signing in, the widget is the way it was left. All pages of the control center show at once. Settings survive a damaged or locked file. The setup program loads DLLs only from Windows. A wrong port no longer stops the phone app. The mistakes behind it are 37 to 42 in the list. |
 | 1.2.7 | The phone app can add an add-on to itself that shows on the PC the name Truecaller finds for an unknown caller (5.13). The widget only gets the new number. |
 | 1.2.4 | Calls show while they ring, and can be declined or silenced (3.10, 3.11, 5.12). The control center has a page for them. |
 | 1.1.0 | Both programs can look for new versions and install them (3.24, 5.11). The setup program asks whether that's wanted. |
@@ -235,7 +236,9 @@ The first can be written into `rust-toolchain.toml`, so it happens by itself. Th
 |---|---|
 | Default target | `x86_64-pc-windows-gnullvm` |
 | Linker for that target | `rust-lld` |
-| Extra flags for that target | `-Ctarget-feature=+crt-static` and `-Clink-self-contained=yes` |
+| Extra flags for that target | `-Ctarget-feature=+crt-static`, `-Clink-self-contained=yes` and `-Clink-arg=-Xlink=/dependentloadflag:0x800` |
+
+**What the last flag is for:** Windows looks for some of its libraries next to the program first. The setup program usually runs in Downloads, where a fake `dwmapi.dll` would run with it. With this flag they only come from Windows' own folder. It isn't enough alone, because parts of Windows load more of them later. So the first thing the setup program, the uninstaller and the firewall helper do is to call `SetDefaultDllDirectories` with the system folder. The widget itself doesn't, because keyboards and sounds of other makers may need their own folders. A test checks that the flag is in the finished program.
 
 **Why this target:** it needs neither Visual Studio nor MinGW. Rust's own linker and its bundled libraries are enough. The plain `gnu` target fails, because one of its tools (`dlltool`) needs an assembler that isn't included.
 
@@ -406,7 +409,7 @@ each step: speed += (stiffness × (target - value) - friction × speed) × time
 | Light or dark | Registry value `AppsUseLightTheme` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`. 1 is light. |
 | Dark menus | Windows has no public function. The unnamed functions 135 and 136 in `uxtheme.dll` do it: call 135 with 2 for dark or 3 for light, then 136. |
 | Animations, high contrast | `SystemParametersInfo` |
-| Is the user busy | `SHQueryUserNotificationState` tells full screen, presentation and away |
+| Is the user busy | `SHQueryUserNotificationState` tells full screen, presentation and away. "Presentation" is only a mode of Windows that people switch on themselves. A normal slide show is "full screen". |
 | Screens | All of them, the main one first, then from left to right and top to bottom. Keep the full area, the area without the taskbar, and the scaling of each. |
 | Times on cards | `now` (under a minute, or in the future), `5m ago` (under an hour), `2h ago` (same day), `Yesterday, 18:30`, then `3 Dec`. Clock times follow the user's Windows format, without seconds. |
 | Sounds | The `.wav` files in `C:\Windows\Media` below 700,000 bytes, without those starting with "Alarm" or "Ring". Those with "Notify" in the name come first, the rest by name. Playing doesn't wait for the end. |
@@ -499,8 +502,9 @@ The frame reaches 13 units beyond the card for the shadow. Keep frames by size a
 
 Saved as `%APPDATA%\XNOTIX\settings.json`, readable, with names written `LikeThis`.
 
-- Write a second file (`settings.part`) first and then swap them, so a power cut can't leave half a file.
-- A damaged file means starting fresh. A missing value means its default.
+- Write a second file (`settings.part`) first, wait until it's really on the disk (`sync_all`), and then swap them. So a power cut can't leave half a file.
+- A missing value means its default. A wrong value costs only itself: keep all others, and keep the damaged file as `settings.damaged`. Removing the widget with its settings deletes that one too.
+- A file that can't be opened isn't a first run. Virus scanners hold on to files for a moment, so try for 3 seconds. If it still doesn't work, start with the defaults and save nothing until the next start. Otherwise the pairing is gone.
 - Limit every number to its range when reading, because anyone can edit the file. The sound may only be a file name, never a path.
 - Save 600 ms after the last change, not on every step of a slider.
 
@@ -529,7 +533,7 @@ Saved as `%APPDATA%\XNOTIX\settings.json`, readable, with names written `LikeThi
 | Most at the same time | `Most` | 3 | 1 to 6 |
 | Newest first | `NewestFirst` | on | |
 | Wait while I point at one | `PauseOnHover` | on | |
-| Over full-screen apps | `OverFullScreen` | off | |
+| Over full-screen apps | `InFullScreen` | on | Up to 1.2.7 it was `OverFullScreen`, and off |
 | Show | `Preview` | `Full` | Everything, Only who it's from (`Sender`), Only the app (`App`) |
 | Click | `Click` | `Widget` | Open the widget, Show the whole text (`Expand`), Hide the pop-up (`Hide`) |
 | Swipe away | `Swipe` | `Hide` | Hide the pop-up, Clear on the phone too (`Clear`) |
@@ -574,7 +578,7 @@ Saved as `%APPDATA%\XNOTIX\settings.json`, readable, with names written `LikeThi
 
 **The pairing code** has 16 symbols from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no 0, O, 1 or I). 32 symbols divide 256 evenly, so a random byte modulo 32 gives every symbol the same chance. That's 80 bits. It's saved encrypted with Windows' `CryptProtectData`, so only this Windows user can read it. Never write it to a log. It's made on the first start, or taken from the file given with `--import-code` if that has a proper code.
 
-**Start with Windows**: the value `XNOTIX` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the exe's path in quotes followed by `--hidden`.
+**Start with Windows**: the value `XNOTIX` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, with the exe's path in quotes followed by `--startup`. Up to 1.2.7 it was `--hidden`, so the widget never showed after signing in, and people thought it was broken. Save whether the widget shows (`WidgetHidden`) whenever that changes.
 
 **The phone's name** is the user's own name for it, or else what the phone calls itself. Names belong to a phone, not to the pairing, so a second phone doesn't get the name of the first, and the first still has its name when it comes back. Spaces at both ends are left out. An empty name, or the phone's own, removes the saved one. The name stays on this PC: the phone isn't told.
 
@@ -899,7 +903,7 @@ A second layered window, always on top, that never takes the keyboard from the a
 - The middle row starts at 40% of the height. The bottom row grows upwards. The middle column is centered.
 - "Nearest edge" means left or right for the outer columns, and top or bottom for the middle column.
 - It stays on one screen until the last pop-up is gone.
-- Time runs in steps of 0.25 seconds. It stands still while the pointer is on one or one is pressed.
+- Time runs in steps of 0.25 seconds. It stands still while somebody points at one or one is pressed. The pointer has to move for that: Windows and Linux also report one that rests where a pop-up appears. Start over with each new pop-up, unless somebody is pointing at one right then.
 - A conversation replaces its own pop-up instead of adding another. Beyond the most that may show, the oldest goes.
 - When a notification is cleared on the phone, its pop-up goes too.
 - A call has no time, so it stays until it stops ringing. Calls come first, and never fall out because of the most that may show. Swiping one away only hides it here, and it goes on ringing on the phone.
@@ -1052,7 +1056,7 @@ The tints: Blue `0A84FF`, Indigo `5E5CE6`, Purple `BF5AF2`, Pink `FF375F`, Red `
 **Widget and system**
 
 - **The widget**: menu "Put everything in one stack": From 2, 3, 4, 5 or 10 notifications, or Never. Note: "Click the stack to open it. The buttons for clearing and settings show then too." Choice "Stacks inside". Switch "Show ongoing ones", with the note "Such as music, downloads and calls."
-- **Windows**: switch "Start with Windows", in a test copy with the note "Not available in a test copy." Menu "Key to show or hide the widget".
+- **Windows**: switch "Start with Windows", with the note "The widget comes back the way you left it, showing or hidden.", or in a test copy "Not available in a test copy." Menu "Key to show or hide the widget".
 - **Start over**: buttons "Reset all settings" and "Quit XNOTIX". Both ask first: the button turns to the attention color and says "Click again to confirm" for 4 seconds. Note: "Resetting keeps your phone paired, and its name."
 
 **Updates**
@@ -1151,7 +1155,7 @@ A call has no menu, and clicking its card does nothing.
 1. Say that it handles display scaling itself (per monitor, version 2).
 2. If it's already running with the same port, show that one and end. A named mutex tells.
 3. Make three windows: a hidden one for messages, the widget, and the pop-ups. The last two are layered and don't show in the taskbar. They are called "Phone notifications" and "Phone notification", which screen readers say.
-4. Load the settings, start listening, add the icon next to the clock and show the widget, unless it was started with `--hidden`.
+4. Load the settings, start listening, add the icon next to the clock and show the widget, unless it was started with `--hidden`, or with `--startup` and it was hidden the last time. With `--startup` it doesn't take the keyboard.
 
 **The loop**: handle all messages. If nothing has to be drawn, sleep until the next message. That's the 0% processor. If something moves, draw a frame and wait for the screen with `DwmFlush`. If that returns in less than 4 ms, nothing is being shown (such as on the lock screen), so wait 8 ms more. After a pause, a frame counts as at most 1/30 second, so nothing jumps ahead.
 
@@ -1164,6 +1168,7 @@ A call has no menu, and clicking its card does nothing.
 | Option | Meaning |
 |---|---|
 | `--hidden` | Start next to the clock, without showing the widget |
+| `--startup` | The same, but only if it was hidden when it was last used. Windows starts it with this one. |
 | `--import-code [file]` | Use the pairing code in this file if there's none yet |
 | `--uninstall` | Remove the widget from this PC (3.21) |
 | For tests: `--data [folder]` | Keep the settings here. This copy can't change "Start with Windows". |
@@ -1580,7 +1585,7 @@ One Kotlin file for each job. Build them in this order:
 |---|---|
 | Package, name | `app.xnotix`, "XNOTIX" |
 | Android versions | API 29 to 36 |
-| Version | Name 1.2.7, code 19. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
+| Version | Name 1.2.8, code 20. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
 | Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera, and for updates `REQUEST_INSTALL_PACKAGES` and `POST_NOTIFICATIONS` (5.11), for calls `ANSWER_PHONE_CALLS` and `VIBRATE` (5.12). None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
 | Phone calls | `android.hardware.telephony`, not required, because tablets can use the app too |
@@ -2112,7 +2117,10 @@ Check everything in light and in dark.
 - [ ] Drag a card up or down: the widget moves, and is there again after a restart.
 - [ ] Turn on "Lock position": dragging a card or a button doesn't move the widget and doesn't open the stack. Clicking and swiping still work. It's still locked after a restart, and the menu of the icon next to the clock can unlock it.
 - [ ] Two new messages from one person: one pop-up with the newer one.
-- [ ] Pop-ups wait under the pointer, and leave after 6 seconds without it.
+- [ ] Pop-ups wait under the pointer, and leave after 6 seconds without it, also when it only rests where one appears.
+- [ ] A video in full screen: pop-ups show over it, and not any more once that's switched off.
+- [ ] Click through all pages of the control center without moving the mouse in between, also from Overview and Quiet time, which have a text field: each page shows at once.
+- [ ] Sign out and in with the widget showing, and once more with it hidden: it's the way it was.
 - [ ] A code message has a "Copy 123456" button. It copies and says "Copied", in a pop-up, in a closed stack and in an open one.
 - [ ] Another program holds the clipboard: for a moment, the button still copies. For longer, it says "Try again", and works once the clipboard is free.
 - [ ] Give the phone a name: the status, the empty widget and the tooltip next to the clock use it, also after a restart and after "Reset all settings". Empty the field: the phone's own name is back. Connect another phone: it has its own name.
@@ -2321,6 +2329,18 @@ Each of these really happened while building it, or was found while testing.
 35. **No name while Android asks something.** Android hides other apps' windows over its own questions, also Truecaller's. Don't test names with an install question still open.
 36. **Force stop turns the service off.** Android does that with every accessibility service of an app that was force-stopped. Turn it on again before the next test.
 
+**Full screen**
+
+37. **"No pop-ups in full screen" looked like a bug.** Up to 1.2.7 they stayed away from videos and games, and nobody knew why. Now they show there, and who doesn't want that can switch it off.
+38. **A pop-up stayed for a whole film.** The pointer rested where it appeared, and that counted as pointing at it. It has to move first.
+
+**What an audit found**
+
+39. **All settings could be lost.** A file that was locked or had one wrong value counted as "no settings yet", and the next save replaced it.
+40. **The flag against fake libraries wasn't enough.** It only covers those that the program itself asks for. Look at which files the running program has really loaded, with copies of all of them next to it.
+41. **One digit too many in the port closed the phone app.** Java doesn't accept a port above 65535. Take the usual one then.
+42. **Some tabs of the control center seemed stuck** until the mouse moved. When a text field disappears, Windows asks to paint only that spot. The widget drew the whole new page, but only that spot reached the screen. If a page is new, ask for all of it (`InvalidateRect`) before `BeginPaint`. Tests outside the screen can't find this, because nothing gets painted there.
+
 ---
 
 # Part 9. What isn't built yet
@@ -2368,7 +2388,7 @@ Since 16 December 2026 there's a widget for Linux too, with the version 1.2.7. I
 | Encryption | `aes-gcm`, `sha2`, `rsa`, and `rustls` with `graviola` for the website |
 | Windows' sounds | Ten sounds that the widget makes itself, and the ones of the desktop. They're played by `pw-play`, `paplay` or `aplay`, whichever is there first. |
 | The encrypted pairing code | In `settings.json`, which only the user may open. Linux has no encryption for this on every desktop. Say so in the README and the privacy policy. |
-| Start with Windows | A file in `~/.config/autostart` |
+| Start with Windows | A file in `~/.config/autostart`. The widget renews one from 1.2.7 or older, which still says `--hidden`. |
 | The setup program | The packages from 10.5, and the options `--install` and `--uninstall` |
 
 ## 10.3 Asking the desktop
@@ -2377,7 +2397,7 @@ Every desktop keeps its theme and wallpaper somewhere else. Ask in this order, a
 
 - **Light or dark:** the settings portal. If it doesn't answer: on KDE Plasma whether the window color in its own file is dark, everywhere else `gsettings`, where also a theme with "dark" in its name counts.
 - **The wallpaper for the glass:** GNOME, Cinnamon and MATE say it through `gsettings`, Plasma, Xfce and LXQt in their own files. If there's no picture, use the desktop's background color.
-- **Whether the screen is locked:** the session of `systemd`, and on KDE Plasma also its screen saver service. Don't wait longer than 0.4 seconds for the answer.
+- **Whether the screen is locked:** the session of `systemd`, and on KDE Plasma, Xfce, MATE and Cinnamon also their own lock program, because theirs don't tell `systemd`, or only newer ones do. All four answer `GetActive`, under the names `org.freedesktop.ScreenSaver`, `org.xfce.ScreenSaver`, `org.mate.ScreenSaver` and `org.cinnamon.ScreenSaver`. Ask only the one of the running desktop, and without starting it. Don't wait longer than 0.4 seconds for the answer.
 
 ## 10.4 What was hard
 
@@ -2388,7 +2408,8 @@ These cost the most time. Check each of them on GNOME and on KDE Plasma, on Wayl
 - **The icon's menu must have its entries from the start.** GNOME never asks again for a menu that was empty once.
 - **Pop-ups must not take the keyboard.** Type into another program while one slides in.
 - **The key that shows the widget** works everywhere on X11. Wayland only lets the desktop do that. So there's the option `--toggle`, which people can put on a key in their desktop's settings.
-- **Full screen** is only known for programs on X11 and XWayland.
+- **Full screen** is only known for programs on X11 and XWayland. Nothing tells whether somebody is presenting.
+- **"Keep on top" isn't enough in full screen.** KDE Plasma and MATE put a program in full screen in front of such windows, GNOME, Cinnamon and Xfce don't. So while something is in full screen, new notifications also get a pop-up, and the note in the control center says so: "New notifications show there then, without a pop-up unless something is in full screen."
 - **The program's own path** ends in "(deleted)" after an update has replaced the file. Take that off before you start it again.
 
 ## 10.5 Packages
@@ -2420,12 +2441,14 @@ A second workflow builds it on GitHub's Ubuntu 24.04, with the tests first, and 
 The unit tests run on Linux only, also in WSL and without a screen. For everything else you need real desktops. The pretend phone from 7.1 works here too.
 
 - [ ] GNOME and KDE Plasma on Wayland, KDE Plasma and Xfce on X11: the place, the glass, opening the stack, swiping, menus, the icon and its menu, the control center, dark mode.
+- [ ] A program in full screen with "Keep on top" on: new notifications and calls get a pop-up.
+- [ ] The screen locked on GNOME, KDE Plasma, Xfce, MATE and Cinnamon: no pop-up and no sound.
 - [ ] The scale at 150%, and two screens.
 - [ ] Record the sound instead of listening to it: the chime plays once, the ringtone repeats.
 - [ ] Install both packages, start from the desktop's menu, sign out and in, and remove them again.
 - [ ] 7.6 with a test key: a genuine update goes in. One with another key, an old version under a new number and a file that isn't packed are refused, and nothing changes.
 
-In WSL, Linux may share Windows' network address. Give a test copy its own port there, or it meets the installed widget.
+In WSL, Linux may share Windows' network address. Give a test copy its own port there, or it meets the installed widget. The tests of both widgets use the same ports too, so run them one after the other, with a few minutes in between.
 
 ## 10.8 What isn't built yet
 

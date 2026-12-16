@@ -429,6 +429,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn libraries_come_only_from_windows() {
+        // A table in every Windows program. .cargo\config.toml sets the number at 78 bytes, DependentLoadFlags.
+        unsafe extern "C" {
+            static _load_config_used: [u16; 40];
+        }
+        assert_eq!(unsafe { _load_config_used[39] } as u32, LOAD_LIBRARY_SEARCH_SYSTEM32.0);
+    }
+
+    #[test]
     fn relative_times() {
         let now = now();
         assert_eq!(relative_time(now - 10_000, now), "now");

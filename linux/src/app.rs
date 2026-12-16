@@ -178,8 +178,12 @@ impl App {
         app.apply_settings();
         sys::timer(EVERY_MINUTE, 30_000);
         sys::timer(KNOCK, 1_500);
-        if !app.options.is_hidden {
-            app.panel.show(app.options.place.is_none());
+        // After signing in, it's the way the user left it, and doesn't get in the way of other programs.
+        let Options { is_hidden, is_startup, .. } = app.options;
+        if !is_hidden && !(is_startup && app.settings.widget_hidden) {
+            app.panel.show(app.options.place.is_none() && !is_startup);
+            app.settings.widget_hidden = false;
+            app.save_soon();
         }
         if app.options.opens_control {
             app.open_control(Page::Overview);
@@ -362,9 +366,17 @@ impl App {
         self.show_cards();
     }
 
+    fn show_panel(&mut self) {
+        self.panel.show(true);
+        self.settings.widget_hidden = false;
+        self.save_soon();
+    }
+
     fn hide_panel(&mut self) {
         self.panel.hide();
         self.fold();
+        self.settings.widget_hidden = true;
+        self.save_soon();
     }
 
     /// Updates the widget's list from the store.
@@ -458,7 +470,8 @@ impl App {
         if decision.held_back {
             self.held_back += 1;
         }
-        let is_blocked = match sys::attention() {
+        let attention = sys::attention();
+        let is_blocked = match attention {
             Attention::Away => true,
             Attention::FullScreen => !self.settings.over_full_screen,
             Attention::Normal => false,
@@ -470,12 +483,17 @@ impl App {
         if decision.sound {
             self.play_sound();
         }
-        let is_in_view = self.panel.stage.is_visible && self.settings.keep_on_top;
-        if !decision.popup || is_in_view {
+        if !decision.popup || self.is_in_view(&attention) {
             return;
         }
         let view = self.popup_view_of(item);
         self.pop_up(Popup { view, conversation: item.conversation.as_ref().map(|c| format!("{}|{c}", item.pkg)), left: self.settings.seconds, is_own: false });
+    }
+
+    /// Whether the widget itself shows what's new, so nobody needs a pop-up. Some desktops, such as KDE Plasma
+    /// and MATE, put a program in full screen in front of every window that's kept on top.
+    fn is_in_view(&self, attention: &Attention) -> bool {
+        self.panel.stage.is_visible && self.settings.keep_on_top && *attention != Attention::FullScreen
     }
 
     /// What a pop-up may show of it.
@@ -505,7 +523,7 @@ impl App {
         if decision.sound && attention != Attention::Away && !item.call.is_some_and(|c| c.silenced) {
             self.play_ringtone(&item.key);
         }
-        if self.panel.stage.is_visible && self.settings.keep_on_top {
+        if self.is_in_view(&attention) {
             self.panel.scroll.target = 0.0; // That's where it appears.
             return;
         }
@@ -731,7 +749,7 @@ impl App {
     fn pair(&mut self) {
         self.panel.is_pairing = true;
         self.refresh_address();
-        self.panel.show(true);
+        self.show_panel();
     }
 
     // Updates
@@ -968,7 +986,7 @@ impl App {
                 ClickAction::Hide => self.popups.remove(&key),
                 _ => {
                     self.popups.remove(&key);
-                    self.panel.show(true);
+                    self.show_panel();
                 }
             },
             Hit::CardClear(key) => self.clear(&[key]),
@@ -1065,7 +1083,7 @@ impl App {
             Then::Main { has_update: true } if chosen < 2 => self.open_control(Page::Updates),
             Then::Main { has_update } => match chosen - if has_update { 2 } else { 0 } {
                 0 if self.panel.stage.is_visible => self.hide_panel(),
-                0 => self.panel.show(true),
+                0 => self.show_panel(),
                 1 => self.open_control(Page::Overview),
                 3 => {
                     self.settings.do_not_disturb = !self.settings.do_not_disturb;
@@ -1279,7 +1297,7 @@ impl App {
                 }
             }
             Act::Pair => self.pair(),
-            Act::ShowWidget => self.panel.show(true),
+            Act::ShowWidget => self.show_panel(),
             Act::SampleCall => self.sample_call(),
             Act::TryKnownSound => sys::play(&self.settings.sound_file),
             Act::StartByItself => {
@@ -1367,9 +1385,9 @@ impl App {
         match message {
             Message::Phone => self.phone_events(),
             Message::Update => self.hear_update(),
-            Message::Show => self.panel.show(true),
+            Message::Show => self.show_panel(),
             Message::Toggle if self.panel.stage.is_visible => self.hide_panel(),
-            Message::Toggle => self.panel.show(true),
+            Message::Toggle => self.show_panel(),
             Message::Tray(chosen) => self.menu_chosen(Then::Main { has_update: self.newest.is_some() }, Some(chosen)),
             Message::TrayReady => {}
             Message::Quit => self.later.push(Later::Quit),
@@ -1639,7 +1657,7 @@ impl App {
                     p.stage.press = None;
                     p.stage.is_dirty = true;
                 } else {
-                    p.stage.point_at(x, y);
+                    p.point_at(x, y);
                 }
             }
             Happened::Release(Button::Left, at) => {

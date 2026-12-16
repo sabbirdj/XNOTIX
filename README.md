@@ -42,7 +42,7 @@ XNOTIX has two parts: a small widget for Windows or [Linux](linux/README.md) and
 **As pop-ups**
 
 - New notifications slide in, wait while you point at them, and leave by themselves.
-- They stay away while you play, present or watch something in full screen.
+- They show over full-screen videos and games too, unless you switch that off. So turn on **Do not disturb** before you present something. While the PC is locked, they stay away.
 - Quiet hours, with people and words that may still come through.
 
 **In the background**
@@ -173,7 +173,7 @@ Open the stack and click the gear, or right-click the icon next to the clock. Ev
 | **Apps** | For each app: pop-ups, sound, hidden text, important, or leave it out |
 | **Rules** | Do something special with notifications that contain certain words |
 | **History** | The last 200 notifications, until you quit |
-| **Widget and system** | When things become a stack, start with Windows, a key that shows the widget, reset |
+| **Widget and system** | When things become a stack, start with Windows (the widget comes back showing or hidden, the way you left it), a key that shows the widget, reset |
 | **Updates** | See what's new and install it, look for updates now or once a day |
 
 <img src="docs/images/control-center-pages.png" alt="The pages Pop-ups, Calls, Quiet time and Apps.">
@@ -220,7 +220,7 @@ For the widget on Linux, also look [on its own page](linux/README.md#something-d
 | **The code doesn't match** | Choose **Pair a phone** on the PC and scan the code again. |
 | It loses the connection when the phone sleeps | Turn on **Stay connected** and **Run while the phone sleeps** in the app, and check the phone's own battery settings. |
 | It stopped after **Force stop** | Android turns the accessibility service off then. Turn **Stay connected** on again. |
-| No pop-ups | Is Do not disturb on, or a full-screen app open? |
+| No pop-ups | Is Do not disturb on? In a full-screen app, is **Show over full-screen apps and games** on, under **Pop-ups**? |
 | An update says **That didn't work** | Try again later, or download the newest version from the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest). Your settings stay. |
 | A call has no **Decline** button, or it says **Try again** | Turn on **Decline calls** in the phone app. |
 | A call comes as a normal notification, without any buttons | The app on the phone is older than 1.2.4. Install the newest one there too. |

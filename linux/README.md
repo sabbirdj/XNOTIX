@@ -84,7 +84,8 @@ Your settings stay in `~/.config/XNOTIX`. Delete that folder if you don't want t
 | **Sounds** | Windows' own | Ten made by XNOTIX, and the ones of your desktop |
 | **Glass** | Blurs your wallpaper | The same. On desktops where XNOTIX can't find the picture, it uses the background color. |
 | **A key that shows the widget** | Everywhere | Everywhere on X11. Wayland only lets desktops do that, so add a key in your desktop's settings that runs `xnotix --toggle`. |
-| **No pop-ups while something is in full screen** | Everywhere | Everywhere on X11. On Wayland only for programs that run through XWayland, such as many games. |
+| **Keeping pop-ups away from full-screen programs**, if you switch off that they show there | Everywhere | Everywhere on X11. On Wayland only for programs that run through XWayland, such as many games. |
+| **Keep on top** | The widget shows what's new, so there's no pop-up | The same, but pop-ups come while something is in full screen, because some desktops put that in front of the widget. On KDE Plasma with Wayland, XNOTIX only notices programs that run through XWayland. If you miss notifications there, switch **Keep on top** off. |
 | **Writing Chinese, Japanese or Korean in the control center** | Yes | Not yet. Showing it works. |
 | **The pairing code** | Encrypted by Windows | In `settings.json`, which only your user may read. Linux has no such encryption on every desktop. |
 | **Updates** | One click | One click with the `.tar.gz`. With the `.deb`, install the new one over the old one. |
@@ -94,6 +95,7 @@ Your settings stay in `~/.config/XNOTIX`. Delete that folder if you don't want t
 ```text
 xnotix --toggle      show or hide the widget that's already running
 xnotix --hidden      start without showing the widget
+xnotix --startup     the same, but only if it was hidden when you last used it
 xnotix --quit        close the widget that's already running
 xnotix --install     install it for your user, and start it
 xnotix --uninstall   take it out again, the settings stay

@@ -1,6 +1,7 @@
 //! Shows the notifications of an Android phone on the Windows desktop.
 //!
 //!   --hidden              start next to the clock, without showing the widget
+//!   --startup             the same, but only if it was hidden when it was last used. For the start after signing in.
 //!   --import-code [file]  use the connection test's pairing code if there's none yet
 //!   --uninstall           remove the widget from this PC. With --silent, without asking.
 //!
@@ -63,6 +64,7 @@ pub struct Options {
     pub port: u16,
     pub is_local: bool,
     pub is_hidden: bool,
+    pub is_startup: bool,
     pub opens_control: bool,
     pub data: Option<PathBuf>,
     pub test: Option<PathBuf>,
@@ -83,6 +85,7 @@ impl Options {
             port: value("--port").and_then(|p| p.parse().ok()).unwrap_or(phone::DEFAULT_PORT),
             is_local: has("--local"),
             is_hidden: has("--hidden"),
+            is_startup: has("--startup"),
             opens_control: has("--control"),
             data: value("--data").map(PathBuf::from),
             test: value("--test").map(PathBuf::from),

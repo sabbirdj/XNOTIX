@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::System::Com::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, TerminateProcess};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -834,12 +834,16 @@ pub fn takes_over(payload: Option<&'static Payload>) -> bool {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let has = |name: &str| arguments.iter().any(|a| a == name);
     let value = |name: &str| arguments.iter().skip_while(|a| *a != name).nth(1).cloned();
-    if let Some(what) = value("--firewall") {
+    let firewall = value("--firewall");
+    if payload.is_none() && firewall.is_none() && !has("--uninstall") {
+        return false;
+    }
+    // Parts of Windows load more libraries later on. Those must not come from this folder either, see
+    // .cargo\config.toml.
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+    if let Some(what) = firewall {
         let code = arguments.last().map_or(2, |exe| firewall::helper(&what, Path::new(exe)));
         std::process::exit(code);
-    }
-    if payload.is_none() && !has("--uninstall") {
-        return false;
     }
 
     let mut places = Places::new(value("--test").map(PathBuf::from).as_deref());

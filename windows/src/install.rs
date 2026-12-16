@@ -3,7 +3,7 @@
 
 use crate::firewall::{self, Answer};
 use crate::old_name::{self, OldPlaces};
-use crate::settings::{RUN_KEY, RUN_NAME, Settings};
+use crate::settings::{self, RUN_KEY, RUN_NAME, Settings};
 use crate::win::{self, wide};
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -179,7 +179,7 @@ pub fn install(places: &Places, payload: &Payload, choices: Choices, owner: HWND
         settings.save();
     }
     let exe = places.exe();
-    let startup = choices.startup.then(|| format!("\"{}\" --hidden", exe.display()));
+    let startup = choices.startup.then(|| settings::start_command(&exe));
     win::set_registry_text(&places.run_key, RUN_NAME, startup.as_deref());
     enter(places, payload);
     let _ = fs::create_dir_all(&places.start_menu);
@@ -391,7 +391,7 @@ pub fn remove(places: &Places, with_data: bool, owner: HWND, tell: &dyn Fn(Step)
     }
     win::remove_registry_key(&places.entry_key);
     if with_data {
-        for file in ["settings.json", "settings.part"] {
+        for file in ["settings.json", "settings.part", "settings.damaged"] {
             let _ = fs::remove_file(places.data.join(file));
         }
         let _ = fs::remove_dir(&places.data);

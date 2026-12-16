@@ -1,10 +1,13 @@
 //! What the widget remembers between runs. The control center changes these.
 
 use crate::crypto;
+use crate::install::patiently;
 use crate::win;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 const CODE_LENGTH: usize = 16;
@@ -119,6 +122,8 @@ pub struct Settings {
     pub panel_place: PanelPlace,
     pub panel_edge_x: f64,
     pub panel_edge_y: f64,
+    /// It was hidden when it was last used, so it doesn't show by itself after signing in.
+    pub widget_hidden: bool,
     /// Dragging doesn't move the widget.
     pub lock_position: bool,
     pub keep_on_top: bool,
@@ -146,6 +151,8 @@ pub struct Settings {
     pub most: u32,
     pub newest_first: bool,
     pub pause_on_hover: bool,
+    /// Up to 1.2.7 this was off and called OverFullScreen. The new name makes it on for everybody.
+    #[serde(rename = "InFullScreen")]
     pub over_full_screen: bool,
     pub preview: Preview,
     pub click: ClickAction,
@@ -229,6 +236,7 @@ impl Default for Settings {
             panel_place: PanelPlace::TopRight,
             panel_edge_x: 12.0,
             panel_edge_y: 12.0,
+            widget_hidden: false,
             lock_position: false,
             keep_on_top: false,
             width: 356.0,
@@ -247,7 +255,7 @@ impl Default for Settings {
             most: 3,
             newest_first: true,
             pause_on_hover: true,
-            over_full_screen: false,
+            over_full_screen: true,
             preview: Preview::Full,
             click: ClickAction::Widget,
             swipe: SwipeAction::Hide,
@@ -298,8 +306,15 @@ impl Default for Settings {
 impl Settings {
     pub fn load(folder: &Path) -> Self {
         let path = folder.join("settings.json");
-        // The first run has no file yet. With a damaged one it's better to start fresh than not at all.
-        let mut settings: Settings = std::fs::read(&path).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+        let mut text = vec![];
+        let read = patiently(|| std::fs::read(&path).map(|all| text = all));
+        let mut settings: Settings = match read {
+            Ok(()) => serde_json::from_slice(&text).unwrap_or_else(|_| {
+                let _ = std::fs::copy(&path, path.with_extension("damaged")); // The next save replaces it.
+                Self::rescued(&text)
+            }),
+            Err(_) => Self::default(),
+        };
         if std::mem::take(&mut settings.group_by_app) {
             settings.grouping = Grouping::App;
         }
@@ -313,8 +328,18 @@ impl Settings {
             settings.panel_place = PanelPlace::TopRight; // It was never dragged, so that's where it was.
         }
         settings.limit();
-        settings.path = path;
+        // Without a path nothing gets saved. A file that can't be read must stay as it is, the first run has none yet.
+        if read.err().is_none_or(|e| e.kind() == ErrorKind::NotFound) {
+            settings.path = path;
+        }
         settings
+    }
+
+    /// Takes what's right in a damaged file, such as one that was edited by hand. The rest gets its default.
+    fn rescued(text: &[u8]) -> Self {
+        let Ok(mut values) = serde_json::from_slice::<Map<String, Value>>(text) else { return Self::default() };
+        values.retain(|name, value| serde_json::from_value::<Self>(json!({ name.as_str(): value })).is_ok());
+        serde_json::from_value(values.into()).unwrap_or_default()
     }
 
     /// Someone can edit the file by hand, so numbers may be anything.
@@ -351,12 +376,12 @@ impl Settings {
     pub fn save(&self) {
         let Some(folder) = self.path.parent() else { return };
         let _ = std::fs::create_dir_all(folder);
-        // Replaces the file in one step, so a power cut can't leave half of it.
+        let Ok(text) = serde_json::to_vec_pretty(self) else { return };
+        // Replaces the file in one step, and only once all of it is on the disk. So a power cut can't damage it.
         let part = self.path.with_extension("part");
-        if let Ok(text) = serde_json::to_vec_pretty(self) {
-            if std::fs::write(&part, text).is_ok() {
-                let _ = std::fs::rename(&part, &self.path);
-            }
+        let written = std::fs::File::create(&part).and_then(|mut file| file.write_all(&text).and_then(|_| file.sync_all()));
+        if written.is_ok() {
+            let _ = std::fs::rename(&part, &self.path);
         }
     }
 
@@ -380,6 +405,7 @@ impl Settings {
             panel_place: self.panel_place,
             panel_edge_x: self.panel_edge_x,
             panel_edge_y: self.panel_edge_y,
+            widget_hidden: self.widget_hidden,
             check_updates: self.check_updates,
             update_checked: self.update_checked,
             update_told: std::mem::take(&mut self.update_told),
@@ -442,8 +468,12 @@ pub fn starts_with_windows() -> bool {
     win::registry_text(RUN_KEY, RUN_NAME).is_some()
 }
 
+pub fn start_command(exe: &Path) -> String {
+    format!("\"{}\" --startup", exe.display())
+}
+
 pub fn set_starts_with_windows(on: bool) {
-    let command = std::env::current_exe().ok().filter(|_| on).map(|exe| format!("\"{}\" --hidden", exe.display()));
+    let command = std::env::current_exe().ok().filter(|_| on).map(|exe| start_command(&exe));
     win::set_registry_text(RUN_KEY, RUN_NAME, command.as_deref());
 }
 
@@ -499,11 +529,62 @@ mod tests {
         assert_eq!(settings.phone_name().chars().count(), PHONE_NAME_LENGTH);
     }
 
-    fn loaded(text: &str) -> Settings {
+    #[test]
+    fn full_screen_is_on_also_after_an_update() {
+        assert!(loaded(r#"{"OverFullScreen":false}"#).over_full_screen);
+        let off = Settings { over_full_screen: false, ..Default::default() };
+        assert!(!loaded(&serde_json::to_string(&off).unwrap()).over_full_screen);
+    }
+
+    fn test_folder() -> PathBuf {
         static NUMBER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let folder = std::env::temp_dir().join(format!("xnotix-settings-{}-{number}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn a_wrong_value_costs_only_itself() {
+        let folder = test_folder();
+        let text = r#"{"Width":"wide","HasPaired":true,"Theme":"FromTheFuture","Phone":"Google Pixel 9"}"#;
+        std::fs::write(folder.join("settings.json"), text).unwrap();
+        let settings = Settings::load(&folder);
+        assert_eq!((settings.has_paired, settings.phone.as_str(), settings.width), (true, "Google Pixel 9", Settings::default().width));
+        settings.save();
+        assert_eq!(std::fs::read_to_string(folder.join("settings.damaged")).unwrap(), text);
+        assert!(Settings::load(&folder).has_paired);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_file_in_use_is_never_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = test_folder();
+        let file = folder.join("settings.json");
+        std::fs::write(&file, r#"{"HasPaired":true}"#).unwrap();
+        let in_use = || std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+
+        // For a moment, as virus scanners do.
+        let other = in_use();
+        let soon = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(other);
+        });
+        assert!(Settings::load(&folder).has_paired);
+        soon.join().unwrap();
+
+        let other = in_use();
+        let mut settings = Settings::load(&folder);
+        drop(other);
+        assert!(!settings.has_paired);
+        settings.new_code();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"HasPaired":true}"#);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    fn loaded(text: &str) -> Settings {
+        let folder = test_folder();
         std::fs::write(folder.join("settings.json"), text).unwrap();
         let settings = Settings::load(&folder);
         std::fs::remove_dir_all(&folder).unwrap();

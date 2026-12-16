@@ -1,6 +1,6 @@
 [package]
 name = "xnotix"
-version = "1.2.7"
+version = "1.2.8"
 edition = "2024"
 description = "Shows your Android phone's notifications on the Windows desktop"
 license = "MIT"

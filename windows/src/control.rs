@@ -569,7 +569,7 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
             rows
         }
         Page::Widget => {
-            let mut start = Row::new("Start with Windows", Kind::Switch(facts.starts_with_windows));
+            let mut start = Row::new("Start with Windows", Kind::Switch(facts.starts_with_windows)).note("The widget comes back the way you left it, showing or hidden.");
             if !facts.can_start_with_windows {
                 start.note = "Not available in a test copy.".into();
             }

@@ -12,6 +12,7 @@ use std::sync::mpsc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use zbus::blocking::{Connection, Proxy};
+use zbus::proxy::MethodFlags;
 use zbus::zvariant::OwnedValue;
 
 // Folders
@@ -228,12 +229,22 @@ fn ask_whether_locked() -> bool {
         let session = Proxy::new(&system, "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session").ok()?;
         session.get_property::<bool>("LockedHint").ok()
     };
-    let by_desktop = || {
-        let session = Connection::session().ok()?;
-        let saver = Proxy::new(&session, "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver").ok()?;
-        saver.call::<_, _, bool>("GetActive", &()).ok()
-    };
-    by_system() == Some(true) || (desktop_is("KDE") && by_desktop() == Some(true))
+    by_system() == Some(true)
+        || LOCK_PROGRAMS.iter().any(|(desktop, name)| desktop_is(desktop) && Connection::session().is_ok_and(|session| covers_screen(&session, name)))
+}
+
+/// The lock programs of these desktops don't tell the system, or only newer ones do. All answer the same question.
+const LOCK_PROGRAMS: [(&str, &str); 4] = [
+    ("KDE", "org.freedesktop.ScreenSaver"),
+    ("XFCE", "org.xfce.ScreenSaver"),
+    ("MATE", "org.mate.ScreenSaver"),
+    ("X-Cinnamon", "org.cinnamon.ScreenSaver"),
+];
+
+fn covers_screen(session: &Connection, name: &str) -> bool {
+    let Ok(program) = Proxy::new(session, name, format!("/{}", name.replace('.', "/")), name) else { return false };
+    // One that isn't running covers nothing. Asking must not start it.
+    program.call_with_flags("GetActive", MethodFlags::NoAutoStart.into(), &()).is_ok_and(|answer| answer == Some(true))
 }
 
 /// The names in this variable say which desktop is running.
@@ -457,6 +468,36 @@ pub fn open_page(address: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A lock program for tests, with a session of its own to run in.
+    struct LockProgram(bool);
+
+    #[zbus::interface(name = "org.xfce.ScreenSaver")]
+    impl LockProgram {
+        fn get_active(&self) -> bool {
+            self.0
+        }
+    }
+
+    #[test]
+    fn asks_the_lock_program() {
+        let daemon = Command::new("dbus-daemon").args(["--session", "--nofork", "--print-address"]).stdout(Stdio::piped()).spawn();
+        let Ok(mut daemon) = daemon else { return eprintln!("Skipped, because there's no dbus-daemon here.") };
+        let mut address = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(daemon.stdout.take().unwrap()), &mut address).unwrap();
+        let connect = || zbus::blocking::connection::Builder::address(address.trim()).unwrap();
+        let widget = connect().build().unwrap();
+
+        let name = LOCK_PROGRAMS.iter().find(|(desktop, _)| *desktop == "XFCE").unwrap().1;
+        assert!(!covers_screen(&widget, name), "it isn't running");
+        let program = connect().serve_at("/org/xfce/ScreenSaver", LockProgram(false)).unwrap().name(name).unwrap().build().unwrap();
+        assert!(!covers_screen(&widget, name));
+        program.object_server().interface::<_, LockProgram>("/org/xfce/ScreenSaver").unwrap().get_mut().0 = true;
+        assert!(covers_screen(&widget, name));
+
+        daemon.kill().unwrap();
+        daemon.wait().unwrap();
+    }
 
     #[test]
     fn reads_addresses() {

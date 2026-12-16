@@ -6,7 +6,8 @@ import android.net.Uri
 /** The PC this phone is paired with. */
 data class Pairing(val address: String, val code: String) {
     val host get() = address.substringBefore(':')
-    val port get() = address.substringAfter(':', "").toIntOrNull() ?: PcConnection.PORT
+    /** The usual one if it's missing or impossible. People can type it, and Java doesn't accept one above 65535. */
+    val port get() = address.substringAfter(':', "").toIntOrNull()?.takeIf { it in 1..65535 } ?: PcConnection.PORT
 
     fun save(context: Context) {
         prefs(context).edit().putString("address", address).putString("code", code).apply()

@@ -321,7 +321,7 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
             }
             rows.extend([
                 switch("Lock position", s.lock_position, |s, on| s.lock_position = on).note("Dragging a card doesn't move the stack."),
-                switch("Keep on top of other windows", s.keep_on_top, |s, on| s.keep_on_top = on).note("New notifications show there then, without a pop-up."),
+                switch("Keep on top of other windows", s.keep_on_top, |s, on| s.keep_on_top = on).note("New notifications show there then, without a pop-up unless something is in full screen."),
                 heading("Size"),
                 slider("Width of the stack", s.width, (300.0, 520.0, 4.0), pixels(s.width), |s, v| s.width = v),
             ]);
@@ -568,7 +568,7 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
             rows
         }
         Page::Widget => {
-            let mut start = Row::new("Start when I sign in", Kind::Switch(facts.starts_by_itself));
+            let mut start = Row::new("Start when I sign in", Kind::Switch(facts.starts_by_itself)).note("The widget comes back the way you left it, showing or hidden.");
             if !facts.can_start_by_itself {
                 start.note = "Not available in a test copy.".into();
             }
