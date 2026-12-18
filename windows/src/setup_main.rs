@@ -20,6 +20,7 @@ mod gfx;
 mod glass;
 mod install;
 mod old_name;
+mod package;
 mod phone;
 mod policy;
 mod settings;

@@ -6,6 +6,7 @@ use crate::glass::{Look, Wallpaper};
 use crate::install::{Places, VERSION, is_newer};
 use crate::list::{Key, Section};
 use crate::old_name::OldPlaces;
+use crate::package;
 use crate::panel::{Info, Panel};
 use crate::phone::{Call, Event, Server, Status};
 use crate::policy;
@@ -789,7 +790,7 @@ impl App {
 
     /// Looks once a day, but only if the user said yes to that.
     fn check_daily(&mut self) {
-        if self.settings.check_updates != Some(true) || win::now() < self.next_check {
+        if package::is_packaged() || self.settings.check_updates != Some(true) || win::now() < self.next_check {
             return;
         }
         let since = win::now() - self.settings.update_checked;
@@ -1185,7 +1186,9 @@ impl App {
                 _ => colors.attention,
             },
             is_quiet: policy::is_quiet(&self.settings, win::clock()),
-            starts_with_windows: settings::starts_with_windows(),
+            // Asking the Store version's package is slow, and only one page shows it.
+            starts_with_windows: control.page == Page::Widget && settings::starts_with_windows(),
+            is_switched_off_in_windows: control.page == Page::Widget && package::is_switched_off_in_windows(),
             can_start_with_windows: self.options.data.is_none(),
             screens: win::screens().len(),
             overlap: self.panel.stage.is_visible && win::overlap(&self.panel.closed_area(), &self.popups.first_area()),
@@ -1202,6 +1205,7 @@ impl App {
             newest: self.newest.as_ref(),
             old_phone_app: self.phone_app.as_ref().is_some_and(|version| is_newer(control::CALLS_NEED, version)).then_some(colors.attention),
             can_install: update::can_install(&self.places),
+            is_from_store: package::is_packaged(),
         };
         control.has_update = self.newest.is_some();
         control.set_rows(control::rows(control.page, control.app.as_deref(), &self.settings, &facts));
@@ -1351,6 +1355,7 @@ impl App {
             Act::CheckUpdates => self.check_updates(true),
             Act::InstallUpdate => self.install_update(),
             Act::OpenWebsite => win::open_page(update::WEBSITE),
+            Act::OpenStore => win::open_page("ms-windows-store://downloadsandupdates"),
             Act::Reset => {
                 let apps: Vec<(String, String)> = self.settings.apps.iter().map(|(pkg, a)| (pkg.clone(), a.name.clone())).collect();
                 self.settings.reset();

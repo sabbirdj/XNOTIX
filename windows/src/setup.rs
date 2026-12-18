@@ -66,7 +66,7 @@ enum Act {
     Desktop,
     Firewall,
     Folder,
-    DeleteData,
+    KeepData,
     ShowApp,
     Nothing,
 }
@@ -131,7 +131,7 @@ struct Setup {
     is_update: bool,
     /// The widget wasn't showing before that.
     was_hidden: bool,
-    delete_data: bool,
+    keep_data: bool,
     installed: Option<String>,
     /// The widget is there with its old name.
     is_renamed: bool,
@@ -188,7 +188,7 @@ impl Setup {
             is_update,
             was_hidden: options.was_hidden,
             asks_firewall: payload.is_some() && !firewall::is_allowed(&places.exe()),
-            delete_data: false,
+            keep_data: true,
             has_paired: settings.has_paired,
             installed,
             is_renamed,
@@ -281,7 +281,7 @@ impl Setup {
                 }
                 rows
             }
-            Page::Remove => vec![row(Act::DeleteData, "Delete settings and pairing too", "Otherwise they're back if you install it again.", Kind::Switch(self.delete_data))],
+            Page::Remove => vec![row(Act::KeepData, "Keep my settings and pairing", "They're back if you install it again. Turn this off to delete them.", Kind::Switch(self.keep_data))],
             Page::Updates => {
                 let note = "Only the version you have, and nothing about you or your phone. You always decide whether a new version is installed.";
                 vec![row(Act::Nothing, "What it sends", note, Kind::Plain)]
@@ -402,7 +402,7 @@ impl Setup {
         self.bar.jump(0.0);
         self.bar.target = 0.12;
         self.go(Page::Working);
-        let (places, payload, choices, delete_data) = (self.places.clone(), self.payload, self.choices, self.delete_data);
+        let (places, payload, choices, keep_data) = (self.places.clone(), self.payload, self.choices, self.keep_data);
         let (send, window) = (self.send.clone(), self.stage.window.0 as isize);
         std::thread::spawn(move || {
             let window = HWND(window as *mut _);
@@ -413,7 +413,7 @@ impl Setup {
             let step = |step| tell(News::Step(step));
             tell(match payload {
                 Some(payload) => News::Installed(install::install(&places, payload, choices, window, &step)),
-                None => News::Removed(install::remove(&places, delete_data, window, &step)),
+                None => News::Removed(install::remove(&places, !keep_data, Some(window), &step)),
             });
         });
     }
@@ -479,7 +479,7 @@ impl Setup {
             Act::Startup => self.choices.startup = !self.choices.startup,
             Act::Desktop => self.choices.desktop = !self.choices.desktop,
             Act::Firewall => self.choices.firewall = !self.choices.firewall,
-            Act::DeleteData => self.delete_data = !self.delete_data,
+            Act::KeepData => self.keep_data = !self.keep_data,
             Act::Folder => self.later.push(Later::PickFolder),
             Act::ShowApp => self.later.push(Later::ShowApp),
             Act::Nothing => {}
@@ -873,7 +873,7 @@ pub fn takes_over(payload: Option<&'static Payload>) -> bool {
                     }
                 })
             }
-            None => install::remove(&options.places, false, HWND::default(), &|_| {}),
+            None => install::remove(&options.places, !has("--keep-settings"), None, &|_| {}),
         };
         if payload.is_none() {
             install::erase_copy();

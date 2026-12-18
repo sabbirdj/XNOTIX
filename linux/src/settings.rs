@@ -463,6 +463,14 @@ pub fn starts_by_itself() -> bool {
     std::fs::read_to_string(start_file()).is_ok_and(|text| !text.lines().any(|l| l == "Hidden=true" || l == "X-GNOME-Autostart-enabled=false"))
 }
 
+/// Other files in there aren't ours, so they and the folder stay.
+pub fn delete(folder: &Path) {
+    for file in ["settings.json", "settings.part", "settings.damaged"] {
+        let _ = std::fs::remove_file(folder.join(file));
+    }
+    let _ = std::fs::remove_dir(folder); // Only if it's empty.
+}
+
 /// Starts this program after signing in, or none.
 pub fn set_starts_by_itself(exe: Option<&Path>) {
     let file = start_file();
@@ -566,6 +574,19 @@ mod tests {
         assert_eq!(std::fs::read_to_string(folder.join("settings.damaged")).unwrap(), text);
         assert!(Settings::load(&folder).has_paired);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn deleting_leaves_other_files() {
+        let folder = test_folder();
+        for file in ["settings.json", "settings.damaged", "mine.txt"] {
+            std::fs::write(folder.join(file), "{}").unwrap();
+        }
+        delete(&folder);
+        assert!(!folder.join("settings.json").exists() && !folder.join("settings.damaged").exists() && folder.join("mine.txt").exists());
+        std::fs::remove_file(folder.join("mine.txt")).unwrap();
+        delete(&folder);
+        assert!(!folder.exists());
     }
 
     #[test]

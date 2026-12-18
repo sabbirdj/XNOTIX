@@ -11,11 +11,11 @@
 //! the same pairing code can seal it.
 
 use crate::crypto::{self, Key};
-use crate::old_name;
+use crate::{old_name, package};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use serde::Deserialize;
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{IpAddr, Shutdown, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
 use std::os::windows::io::{AsRawSocket, FromRawSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -194,7 +194,7 @@ impl Server {
                     continue;
                 };
                 let label = std::str::from_utf8(&packet[..length]).ok().and_then(|p| p.strip_prefix(PROTOCOL)?.strip_prefix(" FIND "));
-                if let Some(label) = label.filter(|l| (16..=64).contains(&l.len()) && BASE64.decode(l).is_ok()) {
+                if let Some(label) = label.filter(|l| (16..=64).contains(&l.len()) && BASE64.decode(l).is_ok() && may_call(from.ip())) {
                     let code = server.state.lock().unwrap().code.clone();
                     let _ = socket.send_to(here(&code, label, server.port).as_bytes(), from);
                 }
@@ -246,8 +246,8 @@ impl Server {
             let open = Arc::new(AtomicUsize::new(0));
             for id in 0.. {
                 // An error means that the caller hung up before it was answered.
-                let Ok((stream, _)) = listener.accept() else { continue };
-                if open.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+                let Ok((stream, from)) = listener.accept() else { continue };
+                if open.load(Ordering::SeqCst) >= MAX_CONNECTIONS || !may_call(from.ip()) {
                     continue;
                 }
                 open.fetch_add(1, Ordering::SeqCst);
@@ -501,8 +501,38 @@ fn keep_alive(stream: &TcpStream) {
     }
 }
 
+/// The setup program's firewall rule only lets devices in the same network through. A package's rule can't say that,
+/// so the Store version looks by itself.
+fn may_call(from: IpAddr) -> bool {
+    !package::is_packaged() || is_near(from)
+}
+
+fn is_near(from: IpAddr) -> bool {
+    let IpAddr::V4(from) = from else { return false };
+    let is_here = |a: &IP_ADAPTER_ADDRESSES_LH| addresses(a).any(|(own, prefix)| is_same_network(own, from, prefix)).then_some(());
+    from.is_loopback() || find_adapter(is_here).is_some()
+}
+
+fn is_same_network(one: Ipv4Addr, other: Ipv4Addr, prefix: u8) -> bool {
+    (u32::from(one) ^ u32::from(other)).leading_zeros() >= prefix as u32
+}
+
 /// This PC's address on the network that leads to the router.
 fn local_address() -> Option<String> {
+    find_adapter(|a| if a.FirstGatewayAddress.is_null() { None } else { addresses(a).next() }).map(|(address, _)| address.to_string())
+}
+
+/// An adapter's addresses, and how many bits of each belong to the network.
+fn addresses(adapter: &IP_ADAPTER_ADDRESSES_LH) -> impl Iterator<Item = (Ipv4Addr, u8)> {
+    // They live as long as the adapter, and only those for IPv4 were asked for.
+    std::iter::successors(unsafe { adapter.FirstUnicastAddress.as_ref() }, |a| unsafe { a.Next.as_ref() }).map(|a| unsafe {
+        let address = &*(a.Address.lpSockaddr as *const SOCKADDR_IN);
+        (Ipv4Addr::from(address.sin_addr.S_un.S_addr.to_ne_bytes()), a.OnLinkPrefixLength)
+    })
+}
+
+/// The first answer for an adapter that's connected.
+fn find_adapter<T>(look: impl Fn(&IP_ADAPTER_ADDRESSES_LH) -> Option<T>) -> Option<T> {
     unsafe {
         let mut size = 16 * 1024;
         for _ in 0..4 {
@@ -512,11 +542,8 @@ fn local_address() -> Option<String> {
                 0 => {
                     let mut adapter = first as *const IP_ADAPTER_ADDRESSES_LH;
                     while let Some(a) = adapter.as_ref() {
-                        if a.OperStatus.0 == 1 && !a.FirstGatewayAddress.is_null() {
-                            if let Some(address) = a.FirstUnicastAddress.as_ref() {
-                                let address = &*(address.Address.lpSockaddr as *const SOCKADDR_IN);
-                                return Some(std::net::Ipv4Addr::from(address.sin_addr.S_un.S_addr.to_ne_bytes()).to_string());
-                            }
+                        if let Some(answer) = Some(a).filter(|a| a.OperStatus.0 == 1).and_then(&look) {
+                            return Some(answer);
                         }
                         adapter = a.Next;
                     }
@@ -634,6 +661,15 @@ mod tests {
         assert!(opens(&other, &label).is_none(), "it answered nonsense");
         server.knock(&other.local_addr().unwrap().to_string());
         assert_eq!(opens(&other, "knock").as_deref(), Some(port.to_string().as_bytes()));
+    }
+
+    #[test]
+    fn knows_its_own_networks() {
+        assert!(is_same_network([192, 168, 1, 20].into(), [192, 168, 1, 200].into(), 24));
+        assert!(!is_same_network([192, 168, 1, 20].into(), [192, 168, 2, 20].into(), 24));
+        assert!(is_same_network([10, 0, 1, 1].into(), [10, 0, 2, 1].into(), 16) && !is_same_network([10, 0, 1, 1].into(), [10, 0, 1, 2].into(), 32));
+        assert!(is_near([127, 0, 0, 1].into()) && !is_near([8, 8, 8, 8].into()));
+        assert!(local_address().is_none_or(|a| is_near(a.parse().unwrap())));
     }
 
     #[test]

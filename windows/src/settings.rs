@@ -2,6 +2,7 @@
 
 use crate::crypto;
 use crate::install::patiently;
+use crate::package;
 use crate::win;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize};
@@ -465,6 +466,9 @@ pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub const RUN_NAME: &str = "XNOTIX";
 
 pub fn starts_with_windows() -> bool {
+    if package::is_packaged() {
+        return package::starts_with_windows();
+    }
     win::registry_text(RUN_KEY, RUN_NAME).is_some()
 }
 
@@ -473,6 +477,9 @@ pub fn start_command(exe: &Path) -> String {
 }
 
 pub fn set_starts_with_windows(on: bool) {
+    if package::is_packaged() {
+        return package::set_starts_with_windows(on);
+    }
     let command = std::env::current_exe().ok().filter(|_| on).map(|exe| start_command(&exe));
     win::set_registry_text(RUN_KEY, RUN_NAME, command.as_deref());
 }

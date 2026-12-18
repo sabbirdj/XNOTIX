@@ -88,6 +88,7 @@ pub enum Act {
     CheckUpdates,
     InstallUpdate,
     OpenWebsite,
+    OpenStore,
     Reset,
     Quit,
 }
@@ -215,6 +216,7 @@ pub struct Facts<'a> {
     pub is_quiet: bool,
     pub starts_with_windows: bool,
     pub can_start_with_windows: bool,
+    pub is_switched_off_in_windows: bool,
     pub screens: usize,
     /// Pop-ups and the stack are in the same place.
     pub overlap: bool,
@@ -229,6 +231,8 @@ pub struct Facts<'a> {
     pub old_phone_app: Option<Color>,
     /// This is the installed widget, so it can be replaced.
     pub can_install: bool,
+    /// The Microsoft Store installed it, and looks after its updates.
+    pub is_from_store: bool,
 }
 
 /// The first phone app that says which version it is, and that finds the calls of every phone app.
@@ -274,6 +278,9 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
             rows.extend(phone_name(s));
             rows.extend(facts.old_phone_app.map(old_phone_app));
             rows.push(buttons(&[("Pair a phone", Act::Pair), ("Show the widget", Act::ShowWidget)]));
+            if facts.is_from_store {
+                rows.push(buttons(&[("Get the app for your phone", Act::OpenWebsite)])); // The setup program brings it along.
+            }
             rows.push(note(&facts.memory));
             rows
         }
@@ -572,6 +579,8 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
             let mut start = Row::new("Start with Windows", Kind::Switch(facts.starts_with_windows)).note("The widget comes back the way you left it, showing or hidden.");
             if !facts.can_start_with_windows {
                 start.note = "Not available in a test copy.".into();
+            } else if facts.is_switched_off_in_windows {
+                start.note = "You switched this off in Windows' settings. Click to open them.".into();
             }
             vec![
                 heading("The widget"),
@@ -592,6 +601,10 @@ pub fn rows(page: Page, app: Option<&str>, s: &Settings, facts: &Facts) -> Vec<R
                 note("Resetting keeps your phone paired, and its name."),
             ]
         }
+        Page::Updates if facts.is_from_store => vec![
+            Row::new(format!("You have XNOTIX {VERSION}"), Kind::Status(facts.update_color)).note("The Microsoft Store brings new versions by itself."),
+            buttons(&[("Open the Store", Act::OpenStore), ("Open the website", Act::OpenWebsite)]),
+        ],
         Page::Updates => {
             let status = |label: String, note: String| Row::new(label, Kind::Status(facts.update_color)).note(note);
             let checked = match s.update_checked {

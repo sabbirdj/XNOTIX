@@ -2,7 +2,7 @@
 
 How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes **XNOTIX 1.2.8**: the widget, its setup program, the phone app (version code 20), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.2.9**: the widget, its setup program, the phone app (version code 21), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -197,6 +197,7 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 1.2.9 | Removing XNOTIX asks whether to keep the settings, also on Linux, and a silent removal deletes them and never shows a question (3.21). The same exe also runs in a package for the Microsoft Store (3.25). The phone app only gets the new number. |
 | 1.2.8 | Pop-ups show over full-screen apps unless that's switched off. After signing in, the widget is the way it was left. All pages of the control center show at once. Settings survive a damaged or locked file. The setup program loads DLLs only from Windows. A wrong port no longer stops the phone app. The mistakes behind it are 37 to 42 in the list. |
 | 1.2.7 | The phone app can add an add-on to itself that shows on the PC the name Truecaller finds for an unknown caller (5.13). The widget only gets the new number. |
 | 1.2.4 | Calls show while they ring, and can be declined or silenced (3.10, 3.11, 5.12). The control center has a page for them. |
@@ -267,6 +268,8 @@ project\
     build.rs                   see 3.1
     build.ps1                  see 3.21
     sign-update.ps1            see 3.24
+    build-store.ps1            see 3.25
+    AppxManifest.xml           see 3.25
     assets\app.ico             16, 20, 24, 32, 40, 48, 64 and 256 pixels
     assets\update-key.bin      the public half of the key that signs updates, see 3.24
     src\                       one file for each job, see the table in Part 3
@@ -295,7 +298,7 @@ Few on purpose. Everything else is a Windows function.
 | `serde` (with `derive`), `serde_json` | 1 | Settings and messages |
 | `base64` | 0.22 | Messages and pictures |
 
-The `windows` crate only contains what you ask for. These are the features it needs, all starting with `Win32_`:
+The `windows` crate only contains what you ask for. These are the features it needs, all starting with `Win32_`, except `ApplicationModel` and `ApplicationModel_Activation` for 3.25:
 
 | Area | Features |
 |---|---|
@@ -303,7 +306,7 @@ The `windows` crate only contains what you ask for. These are the features it ne
 | Windows and input | `UI_WindowsAndMessaging`, `UI_Controls`, `UI_HiDpi`, `UI_Input_KeyboardAndMouse`, `UI_Shell`, `UI_Shell_Common`, `UI_Accessibility` |
 | Network | `Networking_WinHttp`, `Networking_WinSock`, `NetworkManagement_IpHelper`, `NetworkManagement_Ndis`, `NetworkManagement_WindowsFirewall` |
 | Security | `Security`, `Security_Cryptography` |
-| System | `Foundation`, `Globalization`, `Media_Audio`, `Storage_FileSystem`, `System_Com`, `System_DataExchange`, `System_LibraryLoader`, `System_Memory`, `System_Ole`, `System_Registry`, `System_SystemInformation`, `System_Threading`, `System_Time`, `System_Variant` |
+| System | `Foundation`, `Globalization`, `Media_Audio`, `Storage_FileSystem`, `Storage_Packaging_Appx`, `System_Com`, `System_DataExchange`, `System_LibraryLoader`, `System_Memory`, `System_Ole`, `System_Registry`, `System_SystemInformation`, `System_Threading`, `System_Time`, `System_Variant` |
 
 **Package**: name `xnotix`, version 1.2.4, edition 2024, not published. The program is called `XNOTIX`. A second one, `XNOTIX-Setup`, is only built with the feature `setup`, because the finished widget goes inside it (3.21).
 
@@ -341,6 +344,7 @@ Build the parts in this order. Each one only needs the ones before it. One file 
 | 3.21 | `firewall`, `install`, `setup`, `setup_main` | The setup program, and removing the widget |
 | 3.22 | `old_name` | Coming from the old name |
 | 3.24 | `update` | Looking for new versions, and checking them |
+| 3.25 | `package` | What's different in the version from the Microsoft Store |
 
 **Units.** All sizes are in units: 1 unit is 1 pixel at 100% display scaling. Windows' scaling is applied at the very end, when drawing, so nothing else has to know about it.
 
@@ -1283,7 +1287,7 @@ A card of glass in the middle of the screen, without a frame. It can be dragged 
 | Finished, started by the widget (3.24) | All set | XNOTIX is now version …. / Everything else is as you left it. | | None, it closes after 1.8 seconds |
 | Firewall not changed | | | One more row on top with the warning icon `E7BA`. Your phone may not get through: "The firewall wasn't changed. If Windows asks about the network, choose Allow." | |
 | Failed | That didn't work | | What went wrong, in words that say what to do | Try again · Close |
-| Before removing | Remove XNOTIX? | This takes the widget off this PC. / The app on your phone stays. | Delete settings and pairing too (off): "Otherwise they're back if you install it again." | Remove · Cancel |
+| Before removing | Remove XNOTIX? | This takes the widget off this PC. / The app on your phone stays. | Keep my settings and pairing (on): "They're back if you install it again. Turn this off to delete them." | Remove · Cancel |
 | Removed | Removed | XNOTIX is off this PC. / You can delete the app on your phone too. | | Done |
 
 The first page also says the version and the needed space at the bottom, in size 12: "Version 1.1.0 · needs 2.7 MB". The dialog behind **Change** is called "Where should XNOTIX go?"
@@ -1310,9 +1314,9 @@ The first page also says the version and the needed space at the bottom, in size
 
 1. A running program can't delete its own file. So the widget copies itself to the temporary folder as `xnotix-uninstall-` and a number, starts that copy with the same options and ends.
 2. Ask, with the page above. Close the running widget.
-3. Remove the firewall rules. This has to come before the files, because the installed exe is what Windows asks about. If the user says no, go on. A rule for a program that's gone does nothing.
+3. Remove the firewall rules. This has to come before the files, because the installed exe is what Windows asks about. If the user says no, go on. A rule for a program that's gone does nothing. With `--silent` nobody can answer, so don't ask: the rules only go if it already runs as administrator.
 4. Delete the two files, then the folder, but only if it's empty. Never delete a folder with everything in it: it may contain the user's own files.
-5. Delete the shortcuts and the "Start with Windows" entry, but only if they lead to this copy. Then the entry in the list of installed apps, and the settings if that was chosen.
+5. Delete the shortcuts and the "Start with Windows" entry, but only if they lead to this copy. Then the entry in the list of installed apps, and the settings if the user doesn't want to keep them.
 6. As the last thing, the copy starts a hidden command line that tries once a second, up to 15 times, to delete the copy. Use only the file name there, with the temporary folder as the working folder, so nothing in a path can be misread.
 
 **Does it lead to this copy?** Windows can write the same folder in two ways, such as `RUNNER~1` and `runneradmin`. Turn both paths into the long form before comparing them: for the shortcuts, the start with Windows, and the firewall's rules. A file that's already deleted has no long form, so use the nearest folder that still exists and add the rest.
@@ -1325,7 +1329,7 @@ The first page also says the version and the needed space at the bottom, in size
 | `--folder [path]` | Install here, if it isn't installed yet |
 | `--desktop`, `--no-startup`, `--check-updates` | With `--silent`: make a desktop shortcut, don't start with Windows, look for updates once a day |
 | `--update`, `--hidden` | For the widget, see 3.24: start at once without a question, and leave the new widget next to the clock. **Keep both in every later version**, because older widgets use them. |
-| For the widget: `--uninstall` | Remove it. Also with `--silent`. |
+| For the widget: `--uninstall` | Remove it. With `--silent`, the settings and the pairing go too, because the Microsoft Store wants nothing left behind. `--keep-settings` keeps them. |
 | For tests: `--test [folder]` | Use this folder for everything, other registry keys and port 45999, and leave the firewall alone |
 | `--theme`, `--wallpaper`, `--at` | Like the widget (3.19) |
 
@@ -1446,6 +1450,40 @@ Only the installed widget can do this. Another copy, such as one that was just b
 **A later signature from Windows (3.23)** also goes to the end of the file, so the two get in each other's way. The script refuses a file that has one. When the first signed release comes, the update's signature has to move inside of Windows' own.
 
 **Done when** these tests pass: a signed file is accepted, and refused after changing any one byte, adding one, or with another key. The widget takes a newer version from a pretend website, and refuses one with another size, SHA-256, version or an older version that's signed properly. The request contains the version and nothing else. And the checklist in 7.6 works.
+
+## 3.25 The version for the Microsoft Store
+
+The Store takes setup programs only with a signature that costs money (3.23), but it signs packages in its own format, **MSIX**, for free. So the same exe also goes into such a package. It finds out by itself where it runs: Windows tells a program from a package its package's name, and any other program that it has none.
+
+| | With the setup program | From the Store |
+|---|---|---|
+| Installing, updating, removing | XNOTIX does it | Windows does it |
+| Page **Updates** | 3.24 | "You have XNOTIX ...", "The Microsoft Store brings new versions by itself.", and the buttons **Open the Store** and **Open the website**. It never asks the website, whatever the settings say. |
+| Start with Windows | An entry in the registry, with `--startup` | A startup task in the manifest, on at first. Windows tells the user about it. It can't add an option, so the widget asks Windows why it was started. |
+| Firewall | A rule, after a question | A rule in the manifest, without a question. It opens the same port, but can't be limited to the own network. So the widget itself hangs up on every address that isn't in one of this PC's networks, and doesn't answer its searches. |
+| Phone app | Comes along as a file | From the website. The pairing card says so, and the **Overview** has the button **Get the app for your phone**. |
+| Settings | `%APPDATA%\XNOTIX`, and the user chooses what happens to them | Windows keeps them in the package's own folder and deletes them with it. If the setup program's version has left settings, the widget goes on with those, and they stay. |
+
+**The startup switch.** Once somebody has switched XNOTIX off in Windows' own list of startup apps, only they can switch it on again, and only there. Then the note says "You switched this off in Windows' settings. Click to open them.", and the switch opens `ms-settings:startupapps`. Asking Windows for the state takes a moment, so only do it while the page **Widget and system** shows.
+
+**The manifest** asks for Windows 11, because nobody has tried Windows 10. It has the startup task, two firewall rules (TCP and UDP, port 45871, incoming) and the permission `runFullTrust`, which every normal desktop program in a package needs. The version's fourth number has to be 0.
+
+**Building it.** `build-store.ps1` builds the exe, draws the pictures in all sizes from the icon, fills in the manifest, lists the pictures with `makepri` and packs everything with `makeappx`. Both tools come with the Windows SDK. The package's name and publisher come from Partner Center, after reserving the name there, through a small JSON file with `-Identity`. They have to be exactly the same, or the Store refuses the package. Without that file, the package is only good for trying it out.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\build-store.ps1 -Identity store-identity.json
+```
+
+**Trying it.** Windows only installs signed packages, and the Store signs last. Use Windows Sandbox: make a certificate there, trust it there, sign the package with `signtool` and install it. Everything is gone when the Sandbox closes.
+
+**Done when**, in the Sandbox:
+
+- it starts from the Start menu, with the pairing card and the line about the website,
+- a phone outside the Sandbox gets through to the port, but not when the same exe runs without the package,
+- the startup switch turns off and on, and says so when Windows has switched it off,
+- after a restart, a hidden widget comes back hidden,
+- it goes on with the settings of the setup program's version,
+- after removing it, no firewall rule is left.
 
 ---
 
@@ -1585,7 +1623,7 @@ One Kotlin file for each job. Build them in this order:
 |---|---|
 | Package, name | `app.xnotix`, "XNOTIX" |
 | Android versions | API 29 to 36 |
-| Version | Name 1.2.8, code 20. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
+| Version | Name 1.2.9, code 21. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
 | Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera, and for updates `REQUEST_INSTALL_PACKAGES` and `POST_NOTIFICATIONS` (5.11), for calls `ANSWER_PHONE_CALLS` and `VIBRATE` (5.12). None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
 | Phone calls | `android.hardware.telephony`, not required, because tablets can use the app too |
@@ -2349,6 +2387,7 @@ Each of these really happened while building it, or was found while testing.
 - Answering calls on the PC, with its microphone and speakers. Android doesn't allow that to normal apps, so it's planned as a separate, experimental version.
 - Tests of calls on real phones of different makers, and with calling apps other than the phone app.
 - Tests of the add-on for Truecaller on more phones and with more versions of Truecaller, whose window can change at any time.
+- The version for the Microsoft Store (3.25) is built and tested, but not in the Store yet.
 - A signed setup program. Until then, Windows warns on other PCs before it starts. What's needed for a free signature is in 3.23.
 - Updates of the phone app without Android's question. Only apps from a store can do that everywhere.
 - Tests of the step for one-time codes on real phones of different makers.
@@ -2389,7 +2428,7 @@ Since 16 December 2026 there's a widget for Linux too, with the version 1.2.7. I
 | Windows' sounds | Ten sounds that the widget makes itself, and the ones of the desktop. They're played by `pw-play`, `paplay` or `aplay`, whichever is there first. |
 | The encrypted pairing code | In `settings.json`, which only the user may open. Linux has no encryption for this on every desktop. Say so in the README and the privacy policy. |
 | Start with Windows | A file in `~/.config/autostart`. The widget renews one from 1.2.7 or older, which still says `--hidden`. |
-| The setup program | The packages from 10.5, and the options `--install` and `--uninstall` |
+| The setup program | The packages from 10.5, and the options `--install` and `--uninstall`. In a terminal, `--uninstall` asks whether to keep the settings (yes at first). Without one, they stay. |
 
 ## 10.3 Asking the desktop
 

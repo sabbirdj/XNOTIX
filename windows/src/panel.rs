@@ -3,6 +3,7 @@
 use crate::gfx::{Canvas, Font, Rect, TextStyle, fade, text};
 use crate::glass::{Look, Panes};
 use crate::list::CardList;
+use crate::package;
 use crate::phone::Status;
 use crate::qr::Squares;
 use crate::settings::{Place, Settings};
@@ -489,6 +490,8 @@ struct Pairing {
 
 const SQUARE: f32 = 5.0;
 const HELP: &str = "In the XNOTIX app, tap Scan QR code and point your phone here. Both must be on the same network.";
+/// The setup program brings the phone app along, the Store doesn't.
+const HELP_FROM_STORE: &str = "Get the app from xeroxviper.tech, tap Scan QR code in it and point your phone here, on the same network.";
 
 impl Pairing {
     fn new(view: Rect, info: &Info) -> Self {
@@ -514,6 +517,7 @@ impl Pairing {
             Status::WrongCode => "Your phone used a different code. Scan this one in the XNOTIX app.",
             Status::OldApp => "The app on your phone is too old. Install XNOTIX there first. It replaces Phone Notify.",
             Status::PortInUse => "Another widget is already listening to your phone. Close it first.",
+            _ if package::is_packaged() => HELP_FROM_STORE,
             _ => HELP,
         }
     }
@@ -543,7 +547,7 @@ impl Pairing {
         let say = |content: &str, font, size, x: f32, y: f32, color| canvas.text(&text(content, TextStyle::one(font, size), width), x, y, color);
         say("Pair your phone", Font::Bold, 15.0, x, card.y + 16.0, colors.text);
         let help = Self::help(info);
-        let color = if help == HELP { colors.text_secondary } else { colors.text };
+        let color = if help == HELP || help == HELP_FROM_STORE { colors.text_secondary } else { colors.text };
         canvas.text(&text(help, TextStyle::many(Font::Normal, 13.0, 0), width), x, card.y + 40.0, color);
 
         if let (Some(rect), Some(squares)) = (self.qr, &info.squares) {

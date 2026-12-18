@@ -5,7 +5,7 @@
 //!   --toggle              show or hide the widget that's already running, for a key of the desktop
 //!   --quit                close the widget that's already running
 //!   --install             put the widget into your own programs, and start it from there
-//!   --uninstall           take it out again. The settings stay.
+//!   --uninstall           take it out again. Asks whether to keep the settings.
 //!   --import-code [file]  use the connection test's pairing code if there's none yet
 //!   --version             say which version this is
 //!
@@ -53,7 +53,7 @@ use rustix::fs::{FlockOperation, flock};
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -158,6 +158,18 @@ fn hear_signals() {
     }
 }
 
+/// Only a clear no deletes them. Without a terminal nobody is there to answer.
+fn keeps_settings() -> bool {
+    if !io::stdin().is_terminal() {
+        return true;
+    }
+    print!("Keep your settings and pairing? They're back if you install it again. [Y/n] ");
+    let _ = io::stdout().flush();
+    let mut answer = String::new();
+    let _ = io::stdin().read_line(&mut answer);
+    !matches!(answer.trim().to_lowercase().as_str(), "n" | "no")
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let has = |name: &str| arguments.iter().any(|a| a == name);
@@ -187,7 +199,16 @@ fn main() -> ExitCode {
                 settings::set_starts_by_itself(None);
             }
             places.remove();
-            println!("XNOTIX is removed. Your settings are still in {}.", sys::config_folder().join("XNOTIX").display());
+            // A test never touches the real settings.
+            let folder = options.data.or(options.test.map(|test| test.join("data"))).unwrap_or_else(|| sys::config_folder().join("XNOTIX"));
+            if !folder.exists() {
+                println!("XNOTIX is removed.");
+            } else if keeps_settings() {
+                println!("XNOTIX is removed. Your settings are still in {}.", folder.display());
+            } else {
+                settings::delete(&folder);
+                println!("XNOTIX and its settings are removed.");
+            }
             return ExitCode::SUCCESS;
         }
         let is_first = !places.exe().exists();

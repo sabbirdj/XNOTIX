@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The package for the Microsoft Store. build-store.ps1 fills in what's in {braces}. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 desktop2 rescap">
+
+  <Identity Name="{Name}" Publisher="{Publisher}" Version="{Version}.0" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>XNOTIX</DisplayName>
+    <PublisherDisplayName>{PublisherName}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <!-- Windows 11. Nobody has tried XNOTIX on Windows 10. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="XNOTIX" Executable="XNOTIX.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="XNOTIX" Description="Shows your Android phone's notifications on the Windows desktop"
+        BackgroundColor="transparent" Square150x150Logo="Assets\Tile.png" Square44x44Logo="Assets\Icon.png" />
+      <Extensions>
+        <!-- package.rs switches it on and off by this name. -->
+        <uap5:Extension Category="windows.startupTask" Executable="XNOTIX.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="XNOTIX" Enabled="true" DisplayName="XNOTIX" />
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Extensions>
+    <!-- The port of phone.rs. Rules in a package can't be limited to the own network, so phone.rs looks at who calls. -->
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="XNOTIX.exe">
+        <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="45871" LocalPortMax="45871" Profile="all" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" LocalPortMin="45871" LocalPortMax="45871" Profile="all" />
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+  </Extensions>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

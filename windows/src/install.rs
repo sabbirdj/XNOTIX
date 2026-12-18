@@ -355,8 +355,8 @@ pub fn start(places: &Places, hidden: bool) {
 
 // Removing
 
-/// The firewall comes first, because asking needs the installed program.
-pub fn remove(places: &Places, with_data: bool, owner: HWND, tell: &dyn Fn(Step)) -> Result<(), String> {
+/// The firewall comes first, because asking needs the installed program. Without an `owner` nobody is there to answer.
+pub fn remove(places: &Places, with_data: bool, owner: Option<HWND>, tell: &dyn Fn(Step)) -> Result<(), String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
@@ -366,7 +366,11 @@ pub fn remove(places: &Places, with_data: bool, owner: HWND, tell: &dyn Fn(Step)
     if places.test.is_none() && exe.is_file() && firewall::has_rules(&exe) {
         tell(Step::Asking);
         // Without permission the rule stays. It does nothing once the program is gone.
-        firewall::ask(owner, &exe, false, &exe);
+        match owner {
+            Some(owner) => _ = firewall::ask(owner, &exe, false, &exe),
+            // Only works if this already runs as administrator.
+            None => _ = firewall::helper("forget", &exe),
+        }
     }
 
     tell(Step::Copying);
@@ -485,7 +489,7 @@ mod tests {
         fs::write(places.data.join("settings.json"), "{}").unwrap();
         fs::write(places.folder.join("mine.txt"), "mine").unwrap();
         win::set_registry_text(&places.run_key, RUN_NAME, Some(r#""C:\other\XNOTIX.exe" --hidden"#));
-        remove(&places, false, HWND::default(), &|_| {}).unwrap();
+        remove(&places, false, None, &|_| {}).unwrap();
         assert!(!places.exe().exists() && !places.apk().exists() && !places.start_menu.join(LINK).exists());
         assert!(places.folder.join("mine.txt").exists() && places.data.join("settings.json").exists() && places.starts_with_windows());
         assert!(places.installed_version().is_none());
@@ -493,7 +497,7 @@ mod tests {
         // Once more, with the settings.
         fs::remove_file(places.folder.join("mine.txt")).unwrap();
         install(&places, &payload, choices, HWND::default(), &|_| {}).unwrap();
-        remove(&places, true, HWND::default(), &|_| {}).unwrap();
+        remove(&places, true, None, &|_| {}).unwrap();
         assert!(!places.folder.exists() && !places.data.exists() && !places.starts_with_windows());
 
         win::remove_registry_key(r"Software\XNOTIX unit test");

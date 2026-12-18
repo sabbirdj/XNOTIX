@@ -30,6 +30,7 @@ mod install;
 mod list;
 mod panel;
 mod old_name;
+mod package;
 mod phone;
 mod policy;
 mod popups;
@@ -85,7 +86,7 @@ impl Options {
             port: value("--port").and_then(|p| p.parse().ok()).unwrap_or(phone::DEFAULT_PORT),
             is_local: has("--local"),
             is_hidden: has("--hidden"),
-            is_startup: has("--startup"),
+            is_startup: has("--startup") || package::is_startup(),
             opens_control: has("--control"),
             data: value("--data").map(PathBuf::from),
             test: value("--test").map(PathBuf::from),

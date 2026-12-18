@@ -131,7 +131,7 @@ This is about Windows and the phone. The [page about Linux](linux/README.md#upda
 
 - **Update:** from version 1.1.0 on, XNOTIX tells you when there's a new one, if you allowed it to look. On the PC, click **Install it** under **Updates** in the control center. On the phone, tap **Update** in the app. Your settings and the pairing stay, and so does the add-on for Truecaller if you have it. You can also open the newer setup program or APK yourself, as before.
 - **From 1.0.0:** that version can't look for new ones yet, so install 1.1.0 by hand once, on the PC and on the phone.
-- **Remove:** in Windows, go to **Settings > Apps > Installed apps** and remove XNOTIX. It asks whether your settings should go too.
+- **Remove:** in Windows, go to **Settings > Apps > Installed apps** and remove XNOTIX. It asks whether to keep your settings.
 - **What's on your PC:** the setup program installs for your user only. It adds a folder with the widget and the phone app, a shortcut in the Start menu, and an entry under Installed apps. The start with Windows, a shortcut on the desktop and the firewall rule are up to you. Removing it takes all of that away again.
 
 **Coming from Phone Notify?** That was the name of this project before version 1.0. Open the new setup program: it replaces the old widget and keeps your settings. For your phone it's a new app, so install it, turn on its steps, scan the QR code once more, and then remove the old app.
@@ -334,7 +334,8 @@ android/               the phone app
   libs/                ZXing, which reads QR codes
 windows/               the widget and the setup program
   build.ps1            makes dist/XNOTIX-Setup.exe
-  sign-update.ps1      signs it, so that older versions accept it as an update. The program for Linux too.
+  build-store.ps1      makes dist/XNOTIX-Store.msix, the package for the Microsoft Store
+  sign-update.ps1      signs the setup program, so that older versions accept it as an update. The program for Linux too.
   src/                 one file for each job
     phone.rs           the connection to the phone
     store.rs           which notifications there are, and how they're grouped
@@ -344,6 +345,7 @@ windows/               the widget and the setup program
     control.rs         the control center
     glass.rs spring.rs the glass and the motion
     update.rs          looking for new versions, and checking them
+    package.rs         what's different in the version for the Microsoft Store
     setup.rs install.rs firewall.rs   the setup program
 linux/                 the widget for Linux, with the same files for the same jobs
   package.sh           makes dist/XNOTIX-Linux.deb and dist/XNOTIX-Linux.tar.gz
@@ -358,6 +360,7 @@ tools/demo-phone.js    a pretend phone for trying things out
 
 - Answering messages from the PC
 - A Windows signature for the setup program, see the [code signing policy](#code-signing-policy)
+- XNOTIX in the Microsoft Store. The package for it is ready
 - More than one phone at a time
 - iPhones, because iOS doesn't let an app read the notifications of other apps
 - Tests on Windows 10, with several screens, and with high contrast

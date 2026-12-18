@@ -70,9 +70,9 @@ XNOTIX only looks for new versions if you switch that on in the control center u
 ### Remove
 
 - **The `.deb`:** remove it like any other program, or with `sudo apt remove xnotix`.
-- **The `.tar.gz`:** run `~/.local/bin/xnotix --uninstall`.
+- **The `.tar.gz`:** run `~/.local/bin/xnotix --uninstall` in a terminal. It asks whether to keep your settings.
 
-Your settings stay in `~/.config/XNOTIX`. Delete that folder if you don't want them any more.
+The `.deb` can't ask, so your settings stay in `~/.config/XNOTIX`. Delete that folder if you don't want them any more.
 
 ## What's different from Windows
 
@@ -98,7 +98,7 @@ xnotix --hidden      start without showing the widget
 xnotix --startup     the same, but only if it was hidden when you last used it
 xnotix --quit        close the widget that's already running
 xnotix --install     install it for your user, and start it
-xnotix --uninstall   take it out again, the settings stay
+xnotix --uninstall   take it out again, asks whether to keep the settings
 xnotix --version     say which version this is
 ```
 
