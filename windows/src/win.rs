@@ -15,11 +15,12 @@ use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::*;
+use windows::Win32::System::Threading::*;
 use windows::Win32::System::Time::*;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, GUID, PCSTR, PCWSTR, w};
+use windows::core::{BOOL, GUID, PCSTR, PCWSTR, PWSTR, w};
 
 pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
@@ -224,6 +225,43 @@ pub fn pointer() -> POINT {
 pub fn open_page(address: &str) {
     let address = wide(address);
     unsafe { ShellExecuteW(None, w!("open"), PCWSTR(address.as_ptr()), None, None, SW_SHOWNORMAL) };
+}
+
+/// Starts a program and says its number. Rust's own `Command` would also hand on this program's connections. Then
+/// they stay open after it has ended: the phone goes on talking to nobody, and the port isn't free.
+pub fn start(exe: &Path, arguments: &[String], folder: Option<&Path>) -> Option<u32> {
+    let mut line = quoted(&exe.display().to_string());
+    for argument in arguments {
+        line += " ";
+        line += &quoted(argument);
+    }
+    let (exe, mut line) = (wide(&exe.display().to_string()), wide(&line));
+    let folder = folder.map(|f| wide(&f.display().to_string()));
+    let folder = folder.as_ref().map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr()));
+    let look = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    let mut started = PROCESS_INFORMATION::default();
+    unsafe {
+        CreateProcessW(PCWSTR(exe.as_ptr()), Some(PWSTR(line.as_mut_ptr())), None, None, false, CREATE_NO_WINDOW, None, folder, &look, &mut started).ok()?;
+        let _ = CloseHandle(started.hThread);
+        let _ = CloseHandle(started.hProcess);
+    }
+    Some(started.dwProcessId)
+}
+
+/// Programs split their command line at spaces. A backslash only counts as a special one in front of a quote.
+fn quoted(argument: &str) -> String {
+    if !argument.is_empty() && !argument.contains([' ', '\t', '"']) {
+        return argument.into();
+    }
+    let (mut text, mut slashes) = (String::from('"'), 0);
+    for c in argument.chars() {
+        if c == '"' {
+            text += &"\\".repeat(slashes + 1);
+        }
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
+        text.push(c);
+    }
+    text + &"\\".repeat(slashes) + "\""
 }
 
 // Time
@@ -470,5 +508,29 @@ mod tests {
         assert!(sounds()[0].contains("Notify"));
         assert!(icon(16).is_some() && icon(40).is_some());
         assert_eq!(icon_picture().map(|p| (p.w, p.h)), Some((256, 256)));
+    }
+
+    #[test]
+    fn a_started_program_gets_no_connections() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (address, copy) = (socket.local_addr().unwrap(), socket.try_clone().unwrap());
+        let arguments = ["/d", "/c", "ping -n 4 127.0.0.1 >nul"].map(String::from);
+        let number = start(&known_folder(&FOLDERID_System).join("cmd.exe"), &arguments, None).unwrap();
+        drop((socket, copy));
+        let is_free = std::net::UdpSocket::bind(address).is_ok();
+        let program = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, number) }.expect("it ended too early");
+        assert_eq!(unsafe { WaitForSingleObject(program, 0) }, WAIT_TIMEOUT, "it ended too early");
+        let _ = unsafe { CloseHandle(program) };
+        assert!(is_free, "the program has the port");
+    }
+
+    #[test]
+    fn arguments_arrive_as_they_are() {
+        let sent = ["plain", "", "two words", r"C:\My folder\", r"C:\a\b", r#"say "hi""#, r#"\" \\"#, "tab\there"];
+        let line = wide(&format!("program {}", sent.map(quoted).join(" ")));
+        let mut count = 0;
+        let parts = unsafe { CommandLineToArgvW(PCWSTR(line.as_ptr()), &mut count) };
+        let arrived: Vec<String> = (1..count as usize).map(|i| unsafe { (*parts.add(i)).to_string().unwrap() }).collect();
+        assert_eq!(arrived, sent);
     }
 }

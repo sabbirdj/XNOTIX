@@ -7,9 +7,7 @@ use crate::settings::{self, RUN_KEY, RUN_NAME, Settings};
 use crate::win::{self, wide};
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
@@ -335,19 +333,16 @@ fn close(class: PCWSTR, title: &[u16]) -> Result<Option<PathBuf>, String> {
 }
 
 fn start_exe(places: &Places, exe: &Path, hidden: bool) {
-    let mut command = Command::new(exe);
-    command.args(places.options());
-    if hidden {
-        command.arg("--hidden");
-    }
-    let _ = command.spawn();
+    let mut arguments = places.options();
+    arguments.extend(hidden.then(|| "--hidden".into()));
+    win::start(exe, &arguments, None);
 }
 
 /// Starts the installed widget.
 pub fn start(places: &Places, hidden: bool) {
     if unsafe { IsUserAnAdmin() }.as_bool() && places.test.is_none() {
         // Explorer starts it without the administrator rights that somebody gave the setup program.
-        let _ = Command::new("explorer.exe").arg(places.start_menu.join(LINK)).spawn();
+        win::start(&win::known_folder(&FOLDERID_Windows).join("explorer.exe"), &[places.start_menu.join(LINK).display().to_string()], None);
     } else {
         start_exe(places, &places.exe(), hidden);
     }
@@ -418,13 +413,9 @@ pub fn continue_elsewhere(places: &Places, arguments: &[String]) -> bool {
     if fs::copy(&here, &copy).is_err() {
         return false;
     }
-    match Command::new(&copy).args(arguments).spawn() {
-        Ok(child) => {
-            let _ = unsafe { AllowSetForegroundWindow(child.id()) };
-            true
-        }
-        Err(_) => false,
-    }
+    let Some(number) = win::start(&copy, arguments, None) else { return false };
+    let _ = unsafe { AllowSetForegroundWindow(number) };
+    true
 }
 
 /// The last thing that a program in the temporary folder does: a hidden command line tries to delete it until it
@@ -437,8 +428,8 @@ pub fn erase_copy() {
     if !number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
         return;
     }
-    let delete = format!("/d /c for /l %i in (1,1,15) do @(del {name} 2>nul & if not exist {name} exit & ping -n 2 127.0.0.1 >nul)");
-    let _ = Command::new("cmd.exe").raw_arg(delete).current_dir(folder).creation_flags(CREATE_NO_WINDOW.0).spawn();
+    let delete = format!("for /l %i in (1,1,15) do @(del {name} 2>nul & if not exist {name} exit & ping -n 2 127.0.0.1 >nul)");
+    win::start(&win::known_folder(&FOLDERID_System).join("cmd.exe"), &["/d".into(), "/c".into(), delete], Some(folder));
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 
 How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes **XNOTIX 1.2.10**: the widget, its setup program, the phone app (version code 22), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.2.11**: the widget, its setup program, the phone app (version code 23), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -197,6 +197,7 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 1.2.11 | After an update from the control center on Windows, the phone connects again within seconds (3.24, mistake 43). The phone app only gets the new number. |
 | 1.2.10 | A new user first sees how to get the phone app, with a QR code to the website, and then the code for pairing (3.15). The phone app says so when somebody scans the first one in it. |
 | 1.2.9 | Removing XNOTIX asks whether to keep the settings, also on Linux, and a silent removal deletes them and never shows a question (3.21). The same exe also runs in a package for the Microsoft Store (3.25). The phone app only gets the new number. |
 | 1.2.8 | Pop-ups show over full-screen apps unless that's switched off. After signing in, the widget is the way it was left. All pages of the control center show at once. Settings survive a damaged or locked file. The setup program loads DLLs only from Windows. A wrong port no longer stops the phone app. The mistakes behind it are 37 to 42 in the list. |
@@ -633,7 +634,7 @@ If you would rather use a finished crate for this, the result looks the same. Ke
 Part 4 says what goes over the network. How this side is built:
 
 - One thread accepts connections, one thread for each connection reads, one writes, one answers searches. Their stacks are 256 KB instead of 2 MB.
-- Port **45871**, taken exclusively (`SO_EXCLUSIVEADDRUSE`), so no other program can slip in. If it's taken, report that once and try again every 3 seconds.
+- Port **45871**, taken exclusively (`SO_EXCLUSIVEADDRUSE`), so no other program can slip in. If it's taken, report that once and try again every 3 seconds. For searches, the same port for UDP: try again every second without saying so, because after an update the setup program can still have it for a moment.
 - At most 8 connections at once. 10 seconds for the greeting, no limit after it. Lines up to 512 KB, which is enough for an icon but not enough to fill the memory.
 - The newest connection wins. The phone opens a new one when it thinks the old one is dead.
 - TCP keep-alive: first check after 120 seconds of silence, then every 30 seconds, 12 times. Patient on purpose, because a sleeping phone's Wi-Fi can take minutes to answer.
@@ -1441,7 +1442,7 @@ If one of these isn't right, the file is never written to the drive.
 **Installing**
 
 1. Save the file in the temporary folder as `xnotix-update-`, the widget's process id and `.exe`.
-2. Start it with `--update`, and with `--hidden` if the widget isn't showing.
+2. Start it with `--update`, and with `--hidden` if the widget isn't showing. Use `CreateProcess` without handing on anything that's open (`bInheritHandles` off), here and for every other program that the widget or the setup program starts. Otherwise the phone stays connected to the widget that has just ended (mistake 43).
 3. Allow the setup program to come to the front, because only the program in front can give that away. It opens on its working page, closes the widget, replaces it and starts it again, as in 3.21. Nobody is asked anything, because the click on "Install it" was the yes. It leaves the firewall alone, because the rule belongs to the path of the exe, and that stays the same.
 4. It shows "All set" for 1.8 seconds and closes. If something went wrong, it stays open, says why and starts the old widget.
 5. It deletes itself the same way as the uninstaller's copy (3.21), but only if its name starts with `xnotix-update-`. A setup program that somebody has downloaded stays.
@@ -1640,7 +1641,7 @@ One Kotlin file for each job. Build them in this order:
 |---|---|
 | Package, name | `app.xnotix`, "XNOTIX" |
 | Android versions | API 29 to 36 |
-| Version | Name 1.2.10, code 22. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
+| Version | Name 1.2.11, code 23. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
 | Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera, and for updates `REQUEST_INSTALL_PACKAGES` and `POST_NOTIFICATIONS` (5.11), for calls `ANSWER_PHONE_CALLS` and `VIBRATE` (5.12). None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
 | Phone calls | `android.hardware.telephony`, not required, because tablets can use the app too |
@@ -2257,6 +2258,7 @@ Use `--test [folder]`, so it never touches a real installation. Test the rest of
 - [ ] An older version is running: it saves, ends and is replaced. Its settings are still there.
 - [ ] The old Phone Notify is installed (3.22): it's gone afterwards, with its shortcuts and entries, and its settings are in the new folder.
 - [ ] Close the window after an update without opening the widget: it runs again by itself.
+- [ ] Update from the control center while the phone is connected: it connects to the new widget within seconds, without touching the phone.
 - [ ] Another program holds on to one of the files: the window says so, no `.new` files are left, the old widget runs again, and "Try again" works once the file is free.
 - [ ] A folder with spaces, `&`, `%` and letters of another script in its name.
 - [ ] A folder where it can't write: a clear message, and nothing is entered.
@@ -2396,6 +2398,7 @@ Each of these really happened while building it, or was found while testing.
 40. **The flag against fake libraries wasn't enough.** It only covers those that the program itself asks for. Look at which files the running program has really loaded, with copies of all of them next to it.
 41. **One digit too many in the port closed the phone app.** Java doesn't accept a port above 65535. Take the usual one then.
 42. **Some tabs of the control center seemed stuck** until the mouse moved. When a text field disappears, Windows asks to paint only that spot. The widget drew the whole new page, but only that spot reached the screen. If a page is new, ask for all of it (`InvalidateRect`) before `BeginPaint`. Tests outside the screen can't find this, because nothing gets painted there.
+43. **After an update from the control center, the phone took minutes to connect again.** Rust's `Command` hands on everything that may be inherited, and copies of a connection (`try_clone`) may be. So the setup program got the old widget's connection, and handed it on to the new widget. It stayed open after the old one had ended, so the phone believed that all was well. The port for searches stayed taken too, so the new widget couldn't call the phone. `Get-NetTCPConnection` shows such a connection with the number of a process that doesn't exist any more. Test an update with a phone connected, not only with an empty widget.
 
 ---
 

@@ -11,7 +11,6 @@ use crate::win::{self, wide};
 use serde::Deserialize;
 use std::ffi::c_void;
 use std::path::PathBuf;
-use std::process::Command;
 use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 use windows::core::{Error, PCWSTR, w};
@@ -146,22 +145,17 @@ impl Source {
         }
         let file = setup_file();
         std::fs::write(&file, data).map_err(|_| Problem::Disk)?;
-        let mut command = Command::new(&file);
-        command.arg("--update");
-        if is_hidden {
-            command.arg("--hidden");
-        }
+        let mut arguments = vec!["--update".to_string()];
+        arguments.extend(is_hidden.then(|| "--hidden".into()));
         if let Some(test) = &places.test {
-            command.arg("--test").arg(test).args(["--at", "-1400,0"]);
+            arguments.extend(["--test".into(), test.display().to_string(), "--at".into(), "-1400,0".into()]);
         }
         let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
-        match command.spawn() {
-            Ok(_) => Ok(()),
-            Err(_) => {
-                let _ = std::fs::remove_file(&file);
-                Err(Problem::Blocked)
-            }
+        if win::start(&file, &arguments, None).is_none() {
+            let _ = std::fs::remove_file(&file);
+            return Err(Problem::Blocked);
         }
+        Ok(())
     }
 }
 

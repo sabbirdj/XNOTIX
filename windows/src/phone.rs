@@ -181,11 +181,17 @@ impl Server {
 
     /// Answers phones that look for this PC.
     fn answer_searches(&self) {
-        // Pairing works without this, so a failure only means that nobody can search.
-        let Ok(socket) = UdpSocket::bind((if self.local_only { "127.0.0.1" } else { "0.0.0.0" }, self.port)) else { return };
-        self.state.lock().unwrap().finder = socket.try_clone().ok();
         let server = self.clone();
         spawn(move || {
+            // Pairing works without this. After an update, the setup program can still have the port for a moment.
+            let address = (if server.local_only { "127.0.0.1" } else { "0.0.0.0" }, server.port);
+            let socket = loop {
+                match UdpSocket::bind(address) {
+                    Ok(socket) => break socket,
+                    Err(_) => thread::sleep(Duration::from_secs(1)),
+                }
+            };
+            server.state.lock().unwrap().finder = socket.try_clone().ok();
             let mut packet = [0; 256];
             loop {
                 // An error can also mean that an earlier answer didn't arrive, so it's no reason to stop.
