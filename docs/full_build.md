@@ -2,7 +2,7 @@
 
 How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes **XNOTIX 1.2.9**: the widget, its setup program, the phone app (version code 21), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.2.10**: the widget, its setup program, the phone app (version code 22), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -197,6 +197,7 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 1.2.10 | A new user first sees how to get the phone app, with a QR code to the website, and then the code for pairing (3.15). The phone app says so when somebody scans the first one in it. |
 | 1.2.9 | Removing XNOTIX asks whether to keep the settings, also on Linux, and a silent removal deletes them and never shows a question (3.21). The same exe also runs in a package for the Microsoft Store (3.25). The phone app only gets the new number. |
 | 1.2.8 | Pop-ups show over full-screen apps unless that's switched off. After signing in, the widget is the way it was left. All pages of the control center show at once. Settings survive a damaged or locked file. The setup program loads DLLs only from Windows. A wrong port no longer stops the phone app. The mistakes behind it are 37 to 42 in the list. |
 | 1.2.7 | The phone app can add an add-on to itself that shows on the PC the name Truecaller finds for an unknown caller (5.13). The widget only gets the new number. |
@@ -1639,7 +1640,7 @@ One Kotlin file for each job. Build them in this order:
 |---|---|
 | Package, name | `app.xnotix`, "XNOTIX" |
 | Android versions | API 29 to 36 |
-| Version | Name 1.2.9, code 21. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
+| Version | Name 1.2.10, code 22. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
 | Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera, and for updates `REQUEST_INSTALL_PACKAGES` and `POST_NOTIFICATIONS` (5.11), for calls `ANSWER_PHONE_CALLS` and `VIBRATE` (5.12). None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
 | Phone calls | `android.hardware.telephony`, not required, because tablets can use the app too |
