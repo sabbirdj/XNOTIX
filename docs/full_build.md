@@ -875,19 +875,35 @@ A layered window without a frame, 20 wider on each side than the cards for the s
 
 The titles are also the status text in the control center and the tooltip next to the clock, except for "Connected to {phone}". {phone} is the user's own name for it, if there is one (3.6).
 
-**The pairing card** shows until a phone has connected for the first time, and after "Pair a phone". It's one glass card, as wide as the others. Measured from its top, 20 from its left:
+**The pairing card** shows until a phone has connected for the first time, and after "Pair a phone". It's one glass card, as wide as the others. A new user first sees how to get the phone app, and only then the code for pairing:
+
+| | Get the app | Pair it |
+|---|---|---|
+| Shows | At the start, while no phone was ever paired. Later with "Get the app". | After "I have the app", with "Pair a phone" in the menu, and as soon as a phone calls with a wrong code or an app that's too old |
+| Title | Step 1 of 2: Get the phone app | Step 2 of 2: Pair your phone |
+| Title once a phone was paired | Get the phone app | Pair your phone |
+| What to do | XNOTIX needs its free app on your Android phone. Scan this with your phone's camera to get it. | See the table below |
+| QR code | The app's page on the website, as a normal web address, so every camera app opens it | The pairing link (4.5) |
+| Below it, small | Or open this page on your phone | Or enter these by hand |
+| Then | The page's address without "https://", and "Install it, open it and turn on its steps." | "PC address" and "Pairing code" |
+| Buttons | "I have the app" goes on, "Open the page" opens it on the PC | "Done", "New code", "Get the app" goes back |
+
+If another widget holds the port, the second one shows, because only there it says so. But after a click on "Get the app", the first one always shows, whatever the phone does, until "I have the app" or until a phone connects.
+
+Measured from the card's top, 20 from its left:
 
 | Part | Place and look |
 |---|---|
-| "Pair your phone" | At 16, 15 bold |
+| Title | At 16, 15 bold |
 | What to do | At 40, 13, secondary color, normal text color if something is wrong |
-| White square with the QR code | At 90, centered, corners 18 |
-| "Or enter these by hand" | 14 below the white square, 12, secondary color |
-| "PC address", "Pairing code" | 24 and 48 below that, 13. Their values start 86 further right, 16 bold. The code is shown as `ABCD-EFGH-JKLM-NPQR`. |
-| "Done", "Get a new code" | 82 below "Or enter…", 30 high, 70 and 120 wide, 8 apart, corners 15, text 13, control color. "Done" only shows if a phone was paired before. |
+| White square with the QR code | 10 below that text, but not above 90, centered, corners 18 |
+| The small line | 14 below the white square, 12, secondary color |
+| The page's address | 21 below that, 16 bold. "Install it…" is 48 below the small line, 13. |
+| "PC address", "Pairing code" | 24 and 48 below the small line, 13. Their values start 86 further right, 16 bold. The code is shown as `ABCD-EFGH-JKLM-NPQR`. |
+| Buttons | 82 below the small line, 30 high, 8 apart, corners 15, text 13, control color. "I have the app" is 118 wide, bold and in the accent color, "Open the page" 112, "Done" 62, "New code" 84 and "Get the app" 98, so they also fit into the narrowest widget. "Done" only shows if a phone was paired before. |
 | End of the card | 20 below the buttons |
 
-The QR code is always black on white, in both themes, with 5 units for each square and a white border four squares wide. Scanners need both. Version 4 is 205 wide with its border. Draw dark squares next to each other as one bar, 0.2 higher than the row, so no thin lines show between them.
+The QR code is always black on white, in both themes, with 5 units for each square and a white border four squares wide. Scanners need both. The website's code is version 3 and 185 wide with its border, the pairing link's version 4 and 205. Draw dark squares next to each other as one bar, 0.2 higher than the row, so no thin lines show between them.
 
 | State | What to do |
 |---|---|
@@ -895,7 +911,7 @@ The QR code is always black on white, in both themes, with 5 units for each squa
 | Wrong code | Your phone used a different code. Scan this one in the XNOTIX app. |
 | Old app | The app on your phone is too old. Install XNOTIX there first. It replaces Phone Notify. |
 | Port taken | Another widget is already listening to your phone. Close it first. |
-| No network | The address says "Not on a network", and there's no QR code. |
+| No network | The address says "Not on a network", and there's no QR code for pairing. |
 
 The card closes by itself when the phone connects.
 
@@ -1461,7 +1477,7 @@ The Store takes setup programs only with a signature that costs money (3.23), bu
 | Page **Updates** | 3.24 | "You have XNOTIX ...", "The Microsoft Store brings new versions by itself.", and the buttons **Open the Store** and **Open the website**. It never asks the website, whatever the settings say. |
 | Start with Windows | An entry in the registry, with `--startup` | A startup task in the manifest, on at first. Windows tells the user about it. It can't add an option, so the widget asks Windows why it was started. |
 | Firewall | A rule, after a question | A rule in the manifest, without a question. It opens the same port, but can't be limited to the own network. So the widget itself hangs up on every address that isn't in one of this PC's networks, and doesn't answer its searches. |
-| Phone app | Comes along as a file | From the website. The pairing card says so, and the **Overview** has the button **Get the app for your phone**. |
+| Phone app | Comes along as a file | From the website. The first step of the pairing card leads there (3.15), and the **Overview** has the button **Get the app for your phone**. |
 | Settings | `%APPDATA%\XNOTIX`, and the user chooses what happens to them | Windows keeps them in the package's own folder and deletes them with it. If the setup program's version has left settings, the widget goes on with those, and they stay. |
 
 **The startup switch.** Once somebody has switched XNOTIX off in Windows' own list of startup apps, only they can switch it on again, and only there. Then the note says "You switched this off in Windows' settings. Click to open them.", and the switch opens `ms-settings:startupapps`. Asking Windows for the state takes a moment, so only do it while the page **Widget and system** shows.
@@ -1478,7 +1494,7 @@ powershell -ExecutionPolicy Bypass -File windows\build-store.ps1 -Identity store
 
 **Done when**, in the Sandbox:
 
-- it starts from the Start menu, with the pairing card and the line about the website,
+- it starts from the Start menu, with the first step of the pairing card,
 - a phone outside the Sandbox gets through to the port, but not when the same exe runs without the package,
 - the startup switch turns off and on, and says so when Windows has switched it off,
 - after a restart, a hidden widget comes back hidden,
@@ -1857,7 +1873,7 @@ After scanning or saving, the app tests the pairing with a short connection (`he
 - At the bottom, "Point your phone at the QR code on your PC" and "Cancel", white on black at 72%, corners 22 and 24.
 - Uses Android's older camera functions on purpose: the newer ones need several times the code for the same thing.
 - Picks the preview size nearest to 1280 × 720, with continuous autofocus, and checks one picture at a time. It reads the whole picture, not only the area.
-- It only accepts our own link. For any other code it says "That's a different QR code. Use the one in the widget on your PC."
+- It only accepts our own link. For the code that only opens the website (3.15) it says "That code is for getting this app. On your PC, click "I have the app" and scan the next one.", and for any other one "That's a different QR code. Use the one in the widget on your PC."
 - If the camera can't be opened: "The camera isn't available. Another app may be using it."
 
 ## 5.9 Building the APK
@@ -2075,7 +2091,7 @@ To update, click **Install it** on the Updates page of the control center, or st
 ## 6.2 On the phone
 
 1. Copy the APK to the phone and open it. Allow installing from that source if Android asks.
-2. Open XNOTIX, tap **Scan QR code** and point it at the widget.
+2. On the PC, click **I have the app** in the widget. On the phone, open XNOTIX, tap **Scan QR code** and point it at the widget.
 3. Turn on the setup steps. **Show one-time codes** is there on Android 15 and newer, and is up to you, like **Decline calls** and **Look for updates**.
 4. If Android says a setting is **restricted** (Android 13 and newer, for apps that aren't from a store): open the app's info, tap the three dots at the top, choose **Allow restricted settings**, and try again.
 5. On Samsung, Xiaomi, Oppo and similar phones, also allow it to run in the background in their own battery settings.
@@ -2140,6 +2156,7 @@ Stop-Process -Id $test.Id
 Check everything in light and in dark.
 
 - [ ] 1 or 2 notifications: separate cards. 3: one stack with "2 more".
+- [ ] Never paired: the widget shows how to get the phone app. A phone's camera opens the page. "I have the app" shows the pairing code, "Get the app" goes back, and "Pair a phone" in the menu goes straight to the pairing code.
 - [ ] Click the stack: it fans out, one stack per app, and the three buttons slide in. Esc folds it.
 - [ ] No header and no buttons while the stack is closed.
 - [ ] Click an app's stack: its cards fan out under a heading. "Show less" closes it.

@@ -120,7 +120,10 @@ class ScanActivity : Activity(), SurfaceHolder.Callback, Camera.PreviewCallback 
             finish()
             return
         }
-        if (text != null) message.text = "That's a different QR code. Use the one in the widget on your PC."
+        // The widget first shows a code that only opens the website.
+        val isAppPage = text?.startsWith("https://xeroxviper.tech/") == true
+        if (isAppPage) message.text = "That code is for getting this app. On your PC, click \"I have the app\" and scan the next one."
+        else if (text != null) message.text = "That's a different QR code. Use the one in the widget on your PC."
         camera?.setOneShotPreviewCallback(this)
     }
 

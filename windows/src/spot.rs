@@ -27,6 +27,9 @@ pub enum Hit {
 
     // The other cards in the widget
     Pair,
+    GetApp,
+    HaveApp,
+    OpenAppPage,
     NewCode,
     PairingDone,
 

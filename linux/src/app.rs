@@ -7,7 +7,7 @@ use crate::glass::{Look, Wallpaper};
 use crate::install::{Places, VERSION, is_newer, this_program};
 use crate::list::{self, Section};
 use crate::menu::{self, Menu};
-use crate::panel::{Info, Panel};
+use crate::panel::{Info, Panel, Step};
 use crate::phone::{Call, Event, Server, Status};
 use crate::policy;
 use crate::popups::{Popup, Popups};
@@ -173,6 +173,7 @@ impl App {
             settings,
         };
         app.panel.is_pairing = !app.settings.has_paired;
+        app.panel.step = if app.panel.is_pairing { Step::First } else { Step::Pair };
         app.store.set_grouping(app.settings.grouping);
         app.refresh_address();
         app.apply_settings();
@@ -261,6 +262,7 @@ impl App {
             device: self.settings.phone_name().into(),
             can_clear: self.store.can_clear(),
             has_paired: self.settings.has_paired,
+            is_getting_app: self.panel.step.is_getting_app(self.status),
             address: self.address.clone(),
             code: self.code.clone(),
             squares: if self.panel.is_pairing { self.squares.clone() } else { None },
@@ -660,6 +662,7 @@ impl App {
             match event {
                 Event::Status(status, phone) => {
                     self.status = status;
+                    self.panel.step.hear(status);
                     if status == Status::Connected {
                         if self.settings.phone != phone {
                             self.settings.phone = phone;
@@ -748,6 +751,7 @@ impl App {
 
     fn pair(&mut self) {
         self.panel.is_pairing = true;
+        self.panel.step = Step::Pair;
         self.refresh_address();
         self.show_panel();
     }
@@ -941,6 +945,11 @@ impl App {
             }
             Hit::Menu => self.open_control(Page::Overview),
             Hit::NewCode => self.new_code(),
+            Hit::OpenAppPage => sys::open_page(update::WEBSITE),
+            Hit::GetApp | Hit::HaveApp => {
+                self.panel.step = if hit == Hit::GetApp { Step::GetApp } else { Step::Pair };
+                self.panel.stage.is_dirty = true;
+            }
             Hit::PairingDone => {
                 self.panel.is_pairing = false;
                 self.panel.stage.is_dirty = true;

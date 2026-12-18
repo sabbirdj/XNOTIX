@@ -55,7 +55,7 @@ sudo ufw allow 45871
 
 ### 3. On the phone
 
-Get [**XNOTIX.apk**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX.apk), tap **Scan QR code** in it, point the phone at the widget, and turn on the steps under **Setup**. The [main page](https://github.com/sabbirdj/XNOTIX#2-on-the-phone) explains each of them. One phone app works with both, Windows and Linux.
+Get [**XNOTIX.apk**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX.apk), click **I have the app** in the widget, tap **Scan QR code** on the phone, point it at the widget, and turn on the steps under **Setup**. The [main page](https://github.com/sabbirdj/XNOTIX#2-on-the-phone) explains each of them. One phone app works with both, Windows and Linux.
 
 ### The icon next to the clock
 

@@ -1,15 +1,17 @@
 //! The widget: everything that's on the phone, as cards that float on the desktop.
 
-use crate::gfx::{Canvas, Font, Rect, TextStyle, fade, text};
+use crate::gfx::{Canvas, Font, Rect, Text, TextStyle, fade, text};
 use crate::glass::{Look, Panes};
 use crate::list::CardList;
 use crate::phone::Status;
-use crate::qr::Squares;
+use crate::qr::{self, Squares};
 use crate::settings::{Place, Settings};
 use crate::spot::{Hit, Spot, State};
 use crate::spring::Spring;
 use crate::stage::Stage;
 use crate::sys::{self, Area, Point, Window};
+use crate::update::WEBSITE;
+use std::sync::LazyLock;
 
 /// Around the cards, where the shadows are drawn.
 const MARGIN: f32 = 20.0;
@@ -34,6 +36,8 @@ pub struct Info {
     pub device: String,
     pub can_clear: bool,
     pub has_paired: bool,
+    /// Shows how to get the phone app, before the pairing.
+    pub is_getting_app: bool,
     pub address: Option<String>,
     pub code: String,
     pub squares: Option<Squares>,
@@ -97,6 +101,7 @@ pub struct Panel {
     pub list: CardList,
     pub scroll: Spring,
     pub is_pairing: bool,
+    pub step: Step,
     /// The stack is open, so its cards and the buttons above them show.
     pub is_open: bool,
     /// How far those buttons have come in.
@@ -131,6 +136,7 @@ impl Panel {
             list: CardList::new(),
             scroll: Spring::new(0.0).calm().response(0.3),
             is_pairing: false,
+            step: Step::Pair,
             is_open: false,
             bar: Spring::fine(0.0).response(0.4),
             asking: None,
@@ -481,39 +487,92 @@ fn draw_notice(canvas: &Canvas, look: &Look, panes: &mut Panes, rect: Rect, (tit
     canvas.text(&title, rect.x + (rect.w - title.w) / 2.0, rect.y + 23.0, fade(look.colors.text, opacity));
     canvas.text(&note, rect.x + (rect.w - note.w) / 2.0, rect.y + 45.0, fade(look.colors.text_secondary, opacity));
 }
-/// The card with the QR code.
+/// What the card with the QR code is for.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Step {
+    /// Getting the phone app, because no phone was ever paired.
+    First,
+    /// The same, because the user asked for it. That counts whatever the phone does.
+    GetApp,
+    Pair,
+}
+
+impl Step {
+    pub fn is_getting_app(self, status: Status) -> bool {
+        self == Step::GetApp || self == Step::First && status == Status::Waiting
+    }
+
+    /// A phone that calls has the app already.
+    pub fn hear(&mut self, status: Status) {
+        if *self == Step::First && !matches!(status, Status::Waiting | Status::PortInUse) {
+            *self = Step::Pair;
+        }
+    }
+}
+
+/// The card with a QR code. A new user needs the phone app first, and then pairs it.
 struct Pairing {
     card: Rect,
     qr: Option<Rect>,
-    address_y: f32,
-    done: Option<Rect>,
-    new_code: Rect,
+    /// Where the lines below the QR code start.
+    below: f32,
+    buttons: Vec<(Rect, &'static str, Hit)>,
 }
 
 const SQUARE: f32 = 5.0;
+const GET_APP: &str = "XNOTIX needs its free app on your Android phone. Scan this with your phone's camera to get it.";
+const THEN: &str = "Install it, open it and turn on its steps.";
 const HELP: &str = "In the XNOTIX app, tap Scan QR code and point your phone here. Both must be on the same network.";
+/// Opens the page with the phone app.
+static APP_PAGE: LazyLock<Option<Squares>> = LazyLock::new(|| qr::encode(WEBSITE));
 
 impl Pairing {
     fn new(view: Rect, info: &Info) -> Self {
-        let mut y = view.y + 6.0 + 18.0 + 22.0 + 40.0;
-        let qr = info.squares.as_ref().map(|squares| {
+        // Two lines of text, or more in a narrow widget.
+        let help = Self::help_text(info, view.w - 2.0 * MARGIN - 40.0).h;
+        let mut y = view.y + 6.0 + 40.0 + help.max(40.0);
+        let qr = Self::squares(info).map(|squares| {
             let side = squares.len() as f32 * SQUARE + 40.0;
             let rect = Rect::new((view.w - side) / 2.0, y + 10.0, side, side);
             y = rect.bottom();
             rect
         });
-        let address_y = y + 14.0;
-        let buttons = address_y + 82.0;
-        let left = MARGIN + 20.0;
-        let done = info.has_paired.then(|| Rect::new(left, buttons, 70.0, 30.0));
-        let new_code = Rect::new(done.map_or(left, |d| d.right() + 8.0), buttons, 120.0, 30.0);
-        let card = Rect::new(MARGIN, view.y + 6.0, view.w - 2.0 * MARGIN, buttons + 50.0 - view.y - 6.0);
-        Self { card, qr, address_y, done, new_code }
+        let below = y + 14.0;
+        let row = below + 82.0;
+        let mut left = MARGIN + 20.0;
+        let mut button = |width: f32, label, hit| {
+            let rect = Rect::new(left, row, width, 30.0);
+            left = rect.right() + 8.0;
+            (rect, label, hit)
+        };
+        // Together they fit into the narrowest widget.
+        let buttons = if info.is_getting_app {
+            vec![button(118.0, "I have the app", Hit::HaveApp), button(112.0, "Open the page", Hit::OpenAppPage)]
+        } else {
+            let done = info.has_paired.then(|| button(62.0, "Done", Hit::PairingDone));
+            done.into_iter().chain([button(84.0, "New code", Hit::NewCode), button(98.0, "Get the app", Hit::GetApp)]).collect()
+        };
+        let card = Rect::new(MARGIN, view.y + 6.0, view.w - 2.0 * MARGIN, row + 50.0 - view.y - 6.0);
+        Self { card, qr, below, buttons }
+    }
+
+    fn squares(info: &Info) -> Option<&Squares> {
+        if info.is_getting_app { APP_PAGE.as_ref() } else { info.squares.as_ref() }
+    }
+
+    fn title(info: &Info) -> &'static str {
+        match (info.is_getting_app, info.has_paired) {
+            (true, false) => "Step 1 of 2: Get the phone app",
+            (true, true) => "Get the phone app",
+            (false, false) => "Step 2 of 2: Pair your phone",
+            (false, true) => "Pair your phone",
+        }
     }
 
     /// What to do, or what's wrong.
     fn help(info: &Info) -> &'static str {
         match info.status {
+            _ if info.is_getting_app => GET_APP,
             Status::WrongCode => "Your phone used a different code. Scan this one in the XNOTIX app.",
             Status::OldApp => "The app on your phone is too old. Install XNOTIX there first. It replaces Phone Notify.",
             Status::PortInUse => "Another widget is already listening to your phone. Close it first.",
@@ -521,20 +580,28 @@ impl Pairing {
         }
     }
 
+    fn help_text(info: &Info, width: f32) -> Text {
+        text(Self::help(info), TextStyle::many(Font::Normal, 13.0, 0), width)
+    }
+
     fn code(info: &Info) -> String {
         info.code.as_bytes().chunks(4).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join("-")
     }
 
+    /// The page without the part that nobody has to type.
+    fn page() -> &'static str {
+        WEBSITE.trim_start_matches("https://")
+    }
+
     fn spots(&self, info: &Info) -> Vec<Spot> {
         let words = |n, name: String| Spot { state: State::Text, ..Spot::button(Hit::Info(n), self.card, name) };
-        let mut spots = vec![
-            words(2, "Pair your phone".into()),
-            words(3, Self::help(info).into()),
-            words(4, format!("PC address {}", info.address.as_deref().unwrap_or("Not on a network"))),
-            words(5, format!("Pairing code {}", Self::code(info))),
-        ];
-        spots.extend(self.done.map(|d| Spot::button(Hit::PairingDone, d, "Done")));
-        spots.push(Spot::button(Hit::NewCode, self.new_code, "Get a new code"));
+        let (first, second) = if info.is_getting_app {
+            (format!("Or open this page on your phone: {}", Self::page()), THEN.into())
+        } else {
+            (format!("PC address {}", info.address.as_deref().unwrap_or("Not on a network")), format!("Pairing code {}", Self::code(info)))
+        };
+        let mut spots = vec![words(2, Self::title(info).into()), words(3, Self::help(info).into()), words(4, first), words(5, second)];
+        spots.extend(self.buttons.iter().map(|(rect, label, hit)| Spot::button(hit.clone(), *rect, *label)));
         spots
     }
 
@@ -544,12 +611,12 @@ impl Pairing {
         panes.draw(canvas, look, card, look.radius, 1.0, 1.0, false);
         let (x, width) = (card.x + 20.0, card.w - 40.0);
         let say = |content: &str, font, size, x: f32, y: f32, color| canvas.text(&text(content, TextStyle::one(font, size), width), x, y, color);
-        say("Pair your phone", Font::Bold, 15.0, x, card.y + 16.0, colors.text);
+        say(Self::title(info), Font::Bold, 15.0, x, card.y + 16.0, colors.text);
         let help = Self::help(info);
-        let color = if help == HELP { colors.text_secondary } else { colors.text };
-        canvas.text(&text(help, TextStyle::many(Font::Normal, 13.0, 0), width), x, card.y + 40.0, color);
+        let color = if help == HELP || help == GET_APP { colors.text_secondary } else { colors.text };
+        canvas.text(&Self::help_text(info, width), x, card.y + 40.0, color);
 
-        if let (Some(rect), Some(squares)) = (self.qr, &info.squares) {
+        if let (Some(rect), Some(squares)) = (self.qr, Self::squares(info)) {
             // Always black on white, in both themes, with a border four squares wide. Scanners need both.
             canvas.fill(rect, 18.0, 0xFFFFFFFF);
             for (row, line) in squares.iter().enumerate() {
@@ -566,16 +633,27 @@ impl Pairing {
             }
         }
 
-        let y = self.address_y;
-        say("Or enter these by hand", Font::Normal, 12.0, x, y, colors.text_secondary);
-        say("PC address", Font::Normal, 13.0, x, y + 24.0, colors.text);
-        say(info.address.as_deref().unwrap_or("Not on a network"), Font::Bold, 16.0, x + 86.0, y + 21.0, colors.text);
-        say("Pairing code", Font::Normal, 13.0, x, y + 48.0, colors.text);
-        say(&Self::code(info), Font::Bold, 16.0, x + 86.0, y + 45.0, colors.text);
-        for (rect, label, hit) in [(self.done, "Done", Hit::PairingDone), (Some(self.new_code), "Get a new code", Hit::NewCode)] {
-            let Some(rect) = rect else { continue };
-            canvas.fill(rect, 15.0, if hover == Some(&hit) { colors.control_hover } else { colors.control });
-            canvas.text_centered(&text(label, TextStyle::one(Font::Normal, 13.0), rect.w), rect, colors.text);
+        let y = self.below;
+        if info.is_getting_app {
+            say("Or open this page on your phone", Font::Normal, 12.0, x, y, colors.text_secondary);
+            say(Self::page(), Font::Bold, 16.0, x, y + 21.0, colors.text);
+            say(THEN, Font::Normal, 13.0, x, y + 48.0, colors.text);
+        } else {
+            say("Or enter these by hand", Font::Normal, 12.0, x, y, colors.text_secondary);
+            say("PC address", Font::Normal, 13.0, x, y + 24.0, colors.text);
+            say(info.address.as_deref().unwrap_or("Not on a network"), Font::Bold, 16.0, x + 86.0, y + 21.0, colors.text);
+            say("Pairing code", Font::Normal, 13.0, x, y + 48.0, colors.text);
+            say(&Self::code(info), Font::Bold, 16.0, x + 86.0, y + 45.0, colors.text);
+        }
+        for (rect, label, hit) in &self.buttons {
+            // The one that goes on stands out.
+            let (font, fill, color) = match hit {
+                Hit::HaveApp => (Font::Bold, colors.accent, if colors.is_light { 0xFFFFFFFF } else { 0xFF000000 }),
+                hit if hover == Some(hit) => (Font::Normal, colors.control_hover, colors.text),
+                _ => (Font::Normal, colors.control, colors.text),
+            };
+            canvas.fill(*rect, 15.0, fill);
+            canvas.text_centered(&text(label, TextStyle::one(font, 13.0), rect.w), *rect, color);
         }
     }
 }
@@ -583,6 +661,51 @@ impl Pairing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_can_always_be_asked_for() {
+        let all = [Status::Waiting, Status::Connected, Status::WrongCode, Status::OldApp, Status::PortInUse];
+        for status in all {
+            let mut asked = Step::GetApp;
+            asked.hear(status);
+            assert!(asked.is_getting_app(status), "{status:?}");
+            assert!(!Step::Pair.is_getting_app(status), "{status:?}");
+        }
+        // A new user sees it until a phone calls, and not again once it has.
+        let mut first = Step::First;
+        first.hear(Status::PortInUse);
+        assert!(first.is_getting_app(Status::Waiting) && !first.is_getting_app(Status::PortInUse));
+        first.hear(Status::WrongCode);
+        assert!(!first.is_getting_app(Status::Waiting));
+    }
+
+    #[test]
+    fn the_steps_fit_into_the_narrowest_widget() {
+        let info = |is_getting_app, has_paired| Info {
+            status: Status::Waiting,
+            device: String::new(),
+            can_clear: false,
+            has_paired,
+            is_getting_app,
+            address: None,
+            code: "ABCDEFGHJKLMNPQR".into(),
+            squares: None,
+        };
+        assert!(APP_PAGE.is_some());
+        for (is_getting_app, has_paired) in [(true, false), (true, true), (false, false), (false, true)] {
+            let info = info(is_getting_app, has_paired);
+            let step = Pairing::new(Rect::new(0.0, 0.0, 300.0 + 2.0 * MARGIN, 900.0), &info);
+            assert_eq!(step.qr.is_some(), is_getting_app);
+            let names: Vec<&str> = step.buttons.iter().map(|b| b.1).collect();
+            let expected: &[&str] = match (is_getting_app, has_paired) {
+                (true, _) => &["I have the app", "Open the page"],
+                (false, false) => &["New code", "Get the app"],
+                (false, true) => &["Done", "New code", "Get the app"],
+            };
+            assert_eq!(names, expected);
+            assert!(step.buttons.iter().all(|b| b.0.right() <= step.card.right() - 20.0 && b.0.bottom() < step.card.bottom()));
+        }
+    }
 
     const SCREEN: Area = Area { left: 0, top: 0, right: 1920, bottom: 1032 };
 

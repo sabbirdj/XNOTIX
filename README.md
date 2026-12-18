@@ -71,7 +71,7 @@ You need a PC with Windows 11 or Linux and a phone with Android 10 or newer, bot
 1. Download [**XNOTIX-Setup.exe**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX-Setup.exe) and open it. Everything else is on the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest).
 2. Click **Install**. XNOTIX asks whether it may look for new versions once a day. You can change that at any time.
 3. Windows asks once for permission, so that your phone can get through the firewall. Choose **Yes**.
-4. Click **Open XNOTIX**. The widget shows a QR code.
+4. Click **Open XNOTIX**. The widget shows how to get the phone app, and then how to pair it.
 
 > [!NOTE]
 > Windows may say "Windows protected your PC", because the setup program doesn't have a Windows signature yet. Choose **More info**, then **Run anyway**. If **Smart App Control** is on, Windows may block the program completely. In both cases you can also [build it yourself](#build-it-yourself).
@@ -80,8 +80,8 @@ You need a PC with Windows 11 or Linux and a phone with Android 10 or newer, bot
 
 ### 2. On the phone
 
-1. Copy the app to your phone and open it there. **Show file** in the setup program shows you where it is, or download [**XNOTIX.apk**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX.apk) with your phone. Allow installing from that source if Android asks.
-2. Open XNOTIX, tap **Scan QR code** and point the phone at the widget.
+1. Scan the widget's first QR code with your phone's camera. It opens the page where you get the app. Or download [**XNOTIX.apk**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX.apk) with your phone, or copy it there from the PC: **Show file** in the setup program shows you where it is. Open it, and allow installing from that source if Android asks.
+2. On the PC, click **I have the app**. On the phone, open XNOTIX, tap **Scan QR code** and point the phone at the widget.
 3. Turn on the steps under **Setup**:
 
 | Step | Why |
@@ -194,7 +194,7 @@ Notifications are private, so here is exactly what happens with them.
 
 The [privacy policy](PRIVACY.md) has the same in full, with everything that's saved and every permission.
 
-Good to know: anyone who has your pairing code and is in your network could pair too. If somebody else may have seen it, choose **Pair a phone** on the PC, then **Get a new code**, and scan it again. The encryption has no forward secrecy, so someone who recorded your network traffic and gets the code later could read it. No outside security experts have checked the program yet.
+Good to know: anyone who has your pairing code and is in your network could pair too. If somebody else may have seen it, choose **Pair a phone** on the PC, then **New code**, and scan it again. The encryption has no forward secrecy, so someone who recorded your network traffic and gets the code later could read it. No outside security experts have checked the program yet.
 
 ## Code signing policy
 
