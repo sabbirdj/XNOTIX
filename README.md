@@ -13,7 +13,7 @@
 ![Kotlin](https://img.shields.io/badge/app-Kotlin-7f52ff)
 ![MIT license](https://img.shields.io/badge/license-MIT-ff7a3d)
 
-[Download](https://github.com/sabbirdj/XNOTIX/releases/latest) · [Install](#install) · [How to use it](#how-to-use-it) · [Privacy](#privacy-and-security) · [Code signing](#code-signing-policy) · [Build it yourself](#build-it-yourself)
+[Microsoft Store](https://apps.microsoft.com/detail/9P8T60KK5GSS) · [Download](https://github.com/sabbirdj/XNOTIX/releases/latest) · [Install](#install) · [How to use it](#how-to-use-it) · [Privacy](#privacy-and-security) · [Code signing](#code-signing-policy) · [Build it yourself](#build-it-yourself)
 
 <img src="docs/images/hero.png" alt="The phone app says it's connected. Next to it, the widget: new notifications pop up, then wait in one stack, and a click opens it.">
 
@@ -66,7 +66,9 @@ You need a PC with Windows 11 or Linux and a phone with Android 10 or newer, bot
 
 **Linux:** download [**XNOTIX-Linux.deb**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX-Linux.deb) for Debian, Ubuntu, Linux Mint and their relatives, or [**XNOTIX-Linux.tar.gz**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX-Linux.tar.gz) for every other system. The [page about Linux](linux/README.md) has the steps, and what's different there. Then go on [with the phone](#2-on-the-phone).
 
-**Windows:**
+**Windows, from the Microsoft Store:** get [**XNOTIX in the Microsoft Store**](https://apps.microsoft.com/detail/9P8T60KK5GSS) and open it. It's signed by Microsoft, so Windows doesn't warn about it, and Windows keeps it up to date. The widget shows how to get the phone app, and then how to pair it. Go on [with the phone](#2-on-the-phone).
+
+**Windows, with the setup program:**
 
 1. Download [**XNOTIX-Setup.exe**](https://github.com/sabbirdj/XNOTIX/releases/latest/download/XNOTIX-Setup.exe) and open it. Everything else is on the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest).
 2. Click **Install**. XNOTIX asks whether it may look for new versions once a day. You can change that at any time.
@@ -74,7 +76,7 @@ You need a PC with Windows 11 or Linux and a phone with Android 10 or newer, bot
 4. Click **Open XNOTIX**. The widget shows how to get the phone app, and then how to pair it.
 
 > [!NOTE]
-> Windows may say "Windows protected your PC", because the setup program doesn't have a Windows signature yet. Choose **More info**, then **Run anyway**. If **Smart App Control** is on, Windows may block the program completely. In both cases you can also [build it yourself](#build-it-yourself).
+> Windows may say "Windows protected your PC", because the setup program doesn't have a Windows signature yet. Choose **More info**, then **Run anyway**. If **Smart App Control** is on, Windows may block the program completely. The version from the Microsoft Store has neither problem. You can also [build it yourself](#build-it-yourself).
 
 <img src="docs/images/installer.png" alt="The setup program: the first page with its choices, the question about updates, and the last page with the two steps on the phone.">
 
@@ -123,6 +125,8 @@ On Linux:
 sha256sum ~/Downloads/XNOTIX-Linux.deb
 ```
 
+The installer that you get on the Microsoft Store's web page is made anew for each download, so there's no SHA-256 to compare it with. [Check a file](https://xeroxviper.tech/#check) on the project's website recognizes it by Microsoft's signature, and your file stays on your PC.
+
 The setup program, the program for Linux, the app and its add-on are signed with the project's own key. Android only installs an update or an add-on of the app that has the same signature, and the widget checks the same before it installs a new version.
 
 ### Update and remove
@@ -130,6 +134,8 @@ The setup program, the program for Linux, the app and its add-on are signed with
 This is about Windows and the phone. The [page about Linux](linux/README.md#update) has its own steps.
 
 - **Update:** from version 1.1.0 on, XNOTIX tells you when there's a new one, if you allowed it to look. On the PC, click **Install it** under **Updates** in the control center. On the phone, tap **Update** in the app. Your settings and the pairing stay, and so does the add-on for Truecaller if you have it. You can also open the newer setup program or APK yourself, as before.
+- **From the Microsoft Store:** Windows updates the widget by itself. The phone app still updates as above.
+- **Changing to the version from the Microsoft Store:** get it there first. Then remove the other one under **Settings > Apps > Installed apps**, and leave **Keep my settings and pairing** on. That closes the widget, so open XNOTIX again from the Start menu.
 - **From 1.0.0:** that version can't look for new ones yet, so install 1.1.0 by hand once, on the PC and on the phone.
 - **Remove:** in Windows, go to **Settings > Apps > Installed apps** and remove XNOTIX. It asks whether to keep your settings.
 - **What's on your PC:** the setup program installs for your user only. It adds a folder with the widget and the phone app, a shortcut in the Start menu, and an entry under Installed apps. The start with Windows, a shortcut on the desktop and the firewall rule are up to you. Removing it takes all of that away again.
@@ -198,7 +204,7 @@ Good to know: anyone who has your pairing code and is in your network could pair
 
 ## Code signing policy
 
-The Windows programs aren't signed yet. XNOTIX is applying to the [SignPath Foundation](https://signpath.org), which signs open source programs for free. From the first signed release on, this applies:
+The setup program and the widget in it aren't signed yet. Only the version in the [Microsoft Store](https://apps.microsoft.com/detail/9P8T60KK5GSS) is, by Microsoft. XNOTIX is applying to the [SignPath Foundation](https://signpath.org), which signs open source programs for free. From the first signed release on, this applies:
 
 > Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
@@ -360,7 +366,6 @@ tools/demo-phone.js    a pretend phone for trying things out
 
 - Answering messages from the PC
 - A Windows signature for the setup program, see the [code signing policy](#code-signing-policy)
-- XNOTIX in the Microsoft Store. The package for it is ready
 - More than one phone at a time
 - iPhones, because iOS doesn't let an app read the notifications of other apps
 - Tests on Windows 10, with several screens, and with high contrast

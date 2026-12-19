@@ -1471,7 +1471,7 @@ Only the installed widget can do this. Another copy, such as one that was just b
 
 ## 3.25 The version for the Microsoft Store
 
-The Store takes setup programs only with a signature that costs money (3.23), but it signs packages in its own format, **MSIX**, for free. So the same exe also goes into such a package. It finds out by itself where it runs: Windows tells a program from a package its package's name, and any other program that it has none.
+The Store takes setup programs only with a signature that costs money (3.23), but it signs packages in its own format, **MSIX**, for free. So the same exe also goes into such a package. It finds out by itself where it runs: Windows tells a program from a package its package's name, and any other program that it has none. XNOTIX is [in the Store](https://apps.microsoft.com/detail/9P8T60KK5GSS) since 20 December 2026, with version 1.2.11 as the first one.
 
 | | With the setup program | From the Store |
 |---|---|---|
@@ -1493,6 +1493,10 @@ powershell -ExecutionPolicy Bypass -File windows\build-store.ps1 -Identity store
 ```
 
 **Trying it.** Windows only installs signed packages, and the Store signs last. Use Windows Sandbox: make a certificate there, trust it there, sign the package with `signtool` and install it. Everything is gone when the Sandbox closes.
+
+**The Store's own installer.** The Store's web page hands out a small program, `XNOTIX Installer.exe`, that fetches the package. Microsoft's server makes it anew for each download: the program is always the same and signed by Microsoft, but a note about the app and an expiry time are added behind that signature, with a signature of the server. So its SHA-256 is different each time and belongs in no list. The project's website checks both signatures instead, in the browser.
+
+**Both versions on one PC.** They share the port, the settings in `%APPDATA%\XNOTIX` and the lock that allows only one widget, so the second one only shows the first. Removing the setup program's version closes the widget, even if it's the one from the Store.
 
 **Done when**, in the Sandbox:
 
@@ -2408,7 +2412,7 @@ Each of these really happened while building it, or was found while testing.
 - Answering calls on the PC, with its microphone and speakers. Android doesn't allow that to normal apps, so it's planned as a separate, experimental version.
 - Tests of calls on real phones of different makers, and with calling apps other than the phone app.
 - Tests of the add-on for Truecaller on more phones and with more versions of Truecaller, whose window can change at any time.
-- The version for the Microsoft Store (3.25) is built and tested, but not in the Store yet.
+- A test of a real update through the Microsoft Store (3.25). That needs a second version there.
 - A signed setup program. Until then, Windows warns on other PCs before it starts. What's needed for a free signature is in 3.23.
 - Updates of the phone app without Android's question. Only apps from a store can do that everywhere.
 - Tests of the step for one-time codes on real phones of different makers.
