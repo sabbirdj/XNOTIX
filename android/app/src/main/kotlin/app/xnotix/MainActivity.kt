@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -41,7 +40,6 @@ class MainActivity : Activity() {
     private lateinit var statusNote: TextView
     private lateinit var tryNow: View
     private lateinit var access: StepRow
-    private lateinit var stayConnected: StepRow
     private lateinit var battery: StepRow
     private var codes: StepRow? = null
     private var calls: StepRow? = null
@@ -119,6 +117,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         PhoneNotificationService.ensureRunning(this)
+        PhoneNotificationService.look()
         LinkStatus.onChange = ::refresh
         Updates.onChange = ::refresh
         AddOns.onChange = ::addOnChanged
@@ -163,7 +162,6 @@ class MainActivity : Activity() {
         access = StepRow(context, R.drawable.ic_bell, RED, "Read notifications") {
             open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
-        stayConnected = StepRow(context, R.drawable.ic_link, PURPLE, "Stay connected") { openAccessibility() }
         battery = StepRow(context, R.drawable.ic_battery, GREEN, "Run while the phone sleeps") {
             open(
                 if (isUnlimited()) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
@@ -171,8 +169,6 @@ class MainActivity : Activity() {
             )
         }
         add(access)
-        addLine()
-        add(stayConnected)
         addLine()
         add(battery)
         if (CodeAccess.isNeeded(context)) {
@@ -311,15 +307,10 @@ class MainActivity : Activity() {
         val pairing = Pairing.load(this)
         val state = LinkStatus.state
         val hasAccess = PhoneNotificationService.hasAccess(this)
-        val staysConnected = isServiceOn(StayConnectedService::class.java)
         val isUnlimited = isUnlimited()
         val pc = LinkStatus.pcName.ifEmpty { "your PC" }
 
         access.show(hasAccess, if (hasAccess) "New notifications go to your PC" else "Needed to show them on your PC")
-        stayConnected.show(
-            staysConnected,
-            if (staysConnected) "Android leaves the connection alone" else "An accessibility service keeps the app running",
-        )
         battery.show(isUnlimited, if (isUnlimited) "No battery limit" else "Android may pause the app when the screen is off")
         val showsCodes = CodeAccess.isOn(this)
         codes?.show(showsCodes, if (showsCodes) "Messages with codes show on your PC" else "Android hides messages with codes from this app")
@@ -335,15 +326,17 @@ class MainActivity : Activity() {
         val looks = Updates.isOn(this)
         updates.show(looks, if (looks) "Once a day, at ${Updates.WEBSITE}" else "The app can tell you about new versions")
         refreshUpdates()
-        restricted.visibility = if (hasAccess && staysConnected) View.GONE else View.VISIBLE
+        restricted.visibility = if (hasAccess) View.GONE else View.VISIBLE
 
         pcName.text = LinkStatus.pcName.ifEmpty { if (pairing == null) "No PC yet" else "Your PC" }
         pcAddress.text = pairing?.address ?: "On your PC, right-click the XNOTIX icon next to the clock and choose Pair a phone."
 
-        val isConnected = pairing != null && hasAccess && state == LinkStatus.State.CONNECTED
+        val isResting = state == LinkStatus.State.RESTING
+        val isConnected = pairing != null && hasAccess && (state == LinkStatus.State.CONNECTED || isResting)
         when {
             pairing == null -> show(R.drawable.ic_pc, BLUE, "Pair with your PC", "Scan the QR code that your PC shows.")
             !hasAccess -> show(R.drawable.ic_bell, ORANGE, "One step left", "Turn on Read notifications below.")
+            isConnected && isResting -> show(R.drawable.ic_check, GREEN, "Ready", "New notifications show on $pc.")
             isConnected -> show(R.drawable.ic_check, GREEN, "Connected", "Your notifications show on $pc.")
             state == LinkStatus.State.NO_WIFI ->
                 show(R.drawable.ic_wifi_off, ORANGE, "Not on Wi-Fi", "Your phone connects by itself when Wi-Fi is back.")
@@ -431,30 +424,6 @@ class MainActivity : Activity() {
     // Permissions
 
     private fun isUnlimited() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-
-    private fun isServiceOn(service: Class<*>): Boolean {
-        val own = ComponentName(this, service)
-        val on = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        return on.split(':').any { ComponentName.unflattenFromString(it) == own }
-    }
-
-    private fun openAccessibility() {
-        val settings = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        if (isServiceOn(StayConnectedService::class.java)) return open(settings)
-        // Android's own warning is the same for every service, so say what this one really does first.
-        AlertDialog.Builder(this)
-            .setTitle("Stay connected")
-            .setMessage(
-                "Android doesn't stop an app while its accessibility service is on. XNOTIX uses it only for that.\n\n" +
-                    "Android will warn that the service can control your phone. This one can't read your screen, " +
-                    "see what you type or tap for you.\n\n" +
-                    "On the next screen, open \"${getString(R.string.stay_connected)}\" and turn it on. " +
-                    "Samsung phones list it under Installed apps.",
-            )
-            .setPositiveButton("Continue") { _, _ -> open(settings) }
-            .setNegativeButton("Not now", null)
-            .show()
-    }
 
     private fun askForCodes() {
         val dialog = AlertDialog.Builder(this).setTitle("Show one-time codes")
@@ -695,7 +664,6 @@ class MainActivity : Activity() {
         const val GREEN = 0xFF23813C.toInt()
         const val ORANGE = 0xFFC85A00.toInt()
         const val PINK = 0xFFC2257A.toInt()
-        const val PURPLE = 0xFF5856D6.toInt()
         const val RED = 0xFFD0342C.toInt()
         const val TEAL = 0xFF0E7C86.toInt()
     }

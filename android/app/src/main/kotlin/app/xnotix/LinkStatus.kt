@@ -5,7 +5,12 @@ import android.os.Looper
 
 /** What the connection is doing, for the app's screen. */
 object LinkStatus {
-    enum class State { OFF, NO_WIFI, SEARCHING, CONNECTED, WRONG_CODE }
+    enum class State {
+        OFF, NO_WIFI, SEARCHING, CONNECTED, WRONG_CODE,
+
+        /** The PC has everything. The phone connects again when there's something new. */
+        RESTING,
+    }
 
     @Volatile var state = State.OFF
         private set

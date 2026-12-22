@@ -64,6 +64,9 @@ class Calls(private val service: NotificationListenerService, private val onChan
         }
     }
 
+    /** Whether the PC may still want to do something about a call. */
+    val areRinging get() = synchronized(ringing) { ringing.isNotEmpty() }
+
     fun stop() {
         stopListening()
         handler.removeCallbacksAndMessages(null)

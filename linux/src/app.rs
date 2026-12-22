@@ -33,6 +33,8 @@ const PREVIEW: usize = 6;
 /// The caret in a text field.
 const CARET: usize = 7;
 const KNOCK: usize = 8;
+/// How often it knocks at a sleeping phone, once a second, before it takes the phone for gone.
+const KNOCKS: u32 = 12;
 const COPIED: usize = 9;
 const ASKED: usize = 10;
 
@@ -66,6 +68,8 @@ pub struct App {
     events: Receiver<Event>,
     code: String,
     status: Status,
+    /// How often it has knocked for the message that waits.
+    knocks: u32,
     /// The version of the phone app, once a phone has connected.
     phone_app: Option<String>,
     address: Option<String>,
@@ -144,6 +148,7 @@ impl App {
             events,
             code,
             status: Status::Waiting,
+            knocks: 0,
             phone_app: None,
             address: None,
             squares: None,
@@ -443,7 +448,10 @@ impl App {
                         self.popups.remove(&key);
                         self.call_ends(&key);
                     }
-                    Change::Cleared(keys) => self.server.send(serde_json::json!({ "type": "dismiss", "keys": keys })),
+                    Change::Cleared(gone) => {
+                        let (keys, times): (Vec<_>, Vec<_>) = gone.into_iter().unzip();
+                        self.tell_phone(serde_json::json!({ "type": "dismiss", "keys": keys, "times": times }));
+                    }
                 }
             }
         }
@@ -557,7 +565,7 @@ impl App {
         }
         let Some(item) = self.store.item(key).filter(|i| i.call.is_some()).cloned() else { return };
         let action = if asked == Asked::Silence { "silence" } else { "decline" };
-        self.server.send(serde_json::json!({ "type": "call", "key": item.phone_key, "action": action }));
+        self.tell_phone(serde_json::json!({ "type": "call", "key": item.phone_key, "action": action }));
         self.asked = Some((key.into(), asked));
         sys::timer(ASKED, 4000);
         self.call_changed(&item);
@@ -738,8 +746,30 @@ impl App {
 
     /// Asks the phone to connect, so that it doesn't have to find out by itself that this PC is on.
     fn knock(&self) {
-        if let (Status::Waiting, Some(phone)) = (self.status, &self.settings.phone_address) {
+        let is_needed = self.status == Status::Waiting || self.server.is_holding();
+        if let (true, Some(phone)) = (is_needed, &self.settings.phone_address) {
             self.server.knock(phone);
+        }
+    }
+
+    /// Sends it now, or wakes a sleeping phone for it.
+    fn tell_phone(&mut self, message: serde_json::Value) {
+        self.server.send(message);
+        if self.status == Status::Resting {
+            self.knocks = 0;
+            self.knock();
+            sys::timer(KNOCK, 1_000);
+        }
+    }
+
+    /// The phone sleeps, but maybe not in this network any more.
+    fn expect_phone(&mut self) {
+        if self.status == Status::Resting {
+            self.server.stop_resting();
+            self.status = Status::Waiting;
+            self.refresh_tray();
+            self.panel.stage.is_dirty = true;
+            self.refresh_control();
         }
     }
 
@@ -1182,7 +1212,7 @@ impl App {
         let facts = Facts {
             status: self.status_text(),
             status_color: match self.status {
-                Status::Connected => colors.good,
+                Status::Connected | Status::Resting => colors.good,
                 Status::Waiting => colors.text_secondary,
                 _ => colors.attention,
             },
@@ -1407,7 +1437,10 @@ impl App {
             }
             Message::DesktopChanged => self.desktop_changed(),
             // The PC woke up. Its network needs a moment.
-            Message::WokeUp => sys::timer(KNOCK, 4_000),
+            Message::WokeUp => {
+                self.expect_phone(); // It may have tried while this PC slept.
+                sys::timer(KNOCK, 4_000);
+            }
             Message::ReaderStarted => {
                 for stage in self.stages() {
                     stage.is_dirty = true;
@@ -1474,6 +1507,14 @@ impl App {
             KNOCK => {
                 sys::stop_timer(KNOCK);
                 self.knock();
+                if self.status == Status::Resting && self.server.is_holding() {
+                    self.knocks += 1;
+                    if self.knocks < KNOCKS {
+                        sys::timer(KNOCK, 1_000);
+                    } else {
+                        self.expect_phone();
+                    }
+                }
             }
             SETTLE => {
                 sys::stop_timer(SETTLE);

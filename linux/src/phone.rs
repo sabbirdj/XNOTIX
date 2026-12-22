@@ -9,6 +9,9 @@
 //! "FIND [random]", for when this PC got another address. This PC says "HERE [random] [sealed port]",
 //! as an answer or by itself when it starts, so that a sleeping phone connects at once. Only a PC with
 //! the same pairing code can seal it.
+//!
+//! The phone hangs up when it has nothing more to say, so that it can sleep. It says "rest" before, and the
+//! answer tells it that everything has arrived. Next time it only sends what's new.
 
 use crate::crypto::{self, Key};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
@@ -30,6 +33,8 @@ const MAX_CONNECTIONS: usize = 8;
 const GREETING_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 /// Big enough for an app icon, small enough that a stranger can't fill the memory.
 const MAX_LINE: usize = 512 * 1024;
+/// How many messages wait for a phone that isn't connected. After that it's easier to start over.
+const MAX_HELD: usize = 200;
 /// Threads only wait and copy, so they don't need the usual 2 MB.
 const STACK: usize = 256 * 1024;
 
@@ -37,6 +42,8 @@ const STACK: usize = 256 * 1024;
 pub enum Status {
     Waiting,
     Connected,
+    /// It has hung up until there's something new.
+    Resting,
     WrongCode,
     OldApp,
     PortInUse,
@@ -60,6 +67,8 @@ pub struct Message {
     pub device: Option<String>,
     pub version: Option<String>,
     pub test: bool,
+    /// hello: the last sync whose changes this PC should have, all of them. sync: a name for this one.
+    pub state: Option<String>,
 
     // sync: every notification that's on the phone when it connects
     pub keys: Option<Vec<String>>,
@@ -142,6 +151,12 @@ struct State {
     /// Where the phone was when it last connected.
     phone: Option<IpAddr>,
     finder: Option<UdpSocket>,
+    /// The phone has hung up by itself and listens for a knock.
+    is_resting: bool,
+    /// The last sync from the phone, see `Message::state`.
+    got: Option<String>,
+    /// Messages for a phone that isn't connected.
+    held: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -160,6 +175,8 @@ impl Server {
     pub fn use_code(&self, code: &str) {
         let mut state = self.state.lock().unwrap();
         state.code = code.into();
+        (state.is_resting, state.got) = (false, None);
+        state.held.clear();
         if let Some(current) = &state.current {
             let _ = current.stream.shutdown(Shutdown::Both);
         }
@@ -207,11 +224,29 @@ impl Server {
         });
     }
 
-    /// Sends a message if the phone is connected.
+    /// Sends a message, or keeps it for a phone that isn't connected.
     pub fn send(&self, message: serde_json::Value) {
-        if let Some(current) = &self.state.lock().unwrap().current {
+        let mut state = self.state.lock().unwrap();
+        if let Some(current) = &state.current {
             let _ = current.outbox.send(message.to_string());
+        } else if state.held.len() < MAX_HELD {
+            state.held.push(message.to_string());
+        } else {
+            // The phone then sends everything again, and the store what it has cleared.
+            state.held.clear();
+            state.got = None;
         }
+    }
+
+    /// Whether something waits for a phone that isn't connected.
+    pub fn is_holding(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        state.current.is_none() && !state.held.is_empty()
+    }
+
+    /// The phone may be gone, or it couldn't reach this PC.
+    pub fn stop_resting(&self) {
+        self.state.lock().unwrap().is_resting = false;
     }
 
     /// The address for the phone app, or None when this PC isn't on a network.
@@ -265,8 +300,10 @@ impl Server {
         });
     }
 
+    /// No phone is connected or resting.
     fn is_free(&self) -> bool {
-        self.state.lock().unwrap().current.is_none()
+        let state = self.state.lock().unwrap();
+        state.current.is_none() && !state.is_resting
     }
 
     fn serve(&self, id: usize, stream: TcpStream, report: &dyn Fn(Event)) {
@@ -302,8 +339,9 @@ impl Server {
         if hello.kind != "hello" {
             return Ok(());
         }
+        let has_the_rest = hello.state.is_some() && hello.state == self.state.lock().unwrap().got;
         // The name is for the phone's screen, such as "Connected to MY-PC".
-        writer.send(&serde_json::json!({ "type": "welcome", "name": pc_name() }).to_string())?;
+        writer.send(&serde_json::json!({ "type": "welcome", "name": pc_name(), "rests": true, "resumed": has_the_rest }).to_string())?;
         if hello.test {
             // Pairing works now, so an earlier complaint about the code or the app is out of date.
             if self.is_free() {
@@ -331,26 +369,49 @@ impl Server {
                 return Ok(()); // The code was changed during the greeting.
             }
             state.phone = stream.peer_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_loopback());
+            state.is_resting = false;
+            let held = std::mem::take(&mut state.held);
+            if has_the_rest {
+                held.into_iter().for_each(|message| drop(outbox.send(message)));
+            } // Otherwise it sends everything, and the store says again what it has cleared.
             state.current.replace(current)
         };
         if let Some(previous) = previous {
             let _ = previous.stream.shutdown(Shutdown::Both);
         }
         report(Event::AppVersion(hello.version.unwrap_or_default()));
-        report(Event::Status(Status::Connected, hello.device.unwrap_or_else(|| "your phone".into())));
+        let device = hello.device.unwrap_or_else(|| "your phone".into());
+        report(Event::Status(Status::Connected, device.clone()));
 
         // From here on the phone may be silent for hours.
         lines.deadline = None;
         lines.stream.set_read_timeout(None)?;
         loop {
             let message = reader.receive(&mut lines)?;
-            if self.state.lock().unwrap().current.as_ref().is_none_or(|c| c.id != id) {
+            let mut state = self.state.lock().unwrap();
+            if state.current.as_ref().is_none_or(|c| c.id != id) {
                 return Ok(());
             }
-            if message.kind == "ping" {
-                let _ = outbox.send(r#"{"type":"pong"}"#.into());
-            } else {
-                report(Event::Message(Box::new(message)));
+            match message.kind.as_str() {
+                "ping" => drop(outbox.send(r#"{"type":"pong"}"#.into())),
+                "rest" => {
+                    // What this PC says from now on waits for the next connection.
+                    (state.current, state.is_resting) = (None, true);
+                    drop(state);
+                    report(Event::Status(Status::Resting, device));
+                    let _ = outbox.send(r#"{"type":"rest"}"#.into());
+                    // The phone hangs up when it has the answer.
+                    lines.deadline = Some(Instant::now() + GREETING_TIMEOUT);
+                    while reader.receive(&mut lines).is_ok() {}
+                    return Ok(());
+                }
+                _ => {
+                    if message.kind == "sync" {
+                        state.got = message.state.clone();
+                    }
+                    drop(state);
+                    report(Event::Message(Box::new(message)));
+                }
             }
         }
     }
@@ -593,6 +654,59 @@ mod tests {
         assert!(events.recv_timeout(GREETING_TIMEOUT * 5 / 2).is_err(), "the widget hung up");
         phone.send(r#"{"type":"ping"}"#);
         assert_eq!(phone.receive().as_deref(), Some(r#"{"type":"pong"}"#));
+    }
+
+    #[test]
+    fn lets_the_phone_sleep() {
+        let port = 45871 + 105;
+        let server = Server::new(port, true);
+        server.use_code("ABCDEFGHJKLMNPQR");
+        let (send, events) = mpsc::channel();
+        server.start(move |event| drop(send.send(event)));
+        let next_status = || loop {
+            if let Event::Status(status, _) = events.recv_timeout(Duration::from_secs(2)).unwrap() {
+                return status;
+            }
+        };
+        let call = |hello: &str| {
+            let mut phone = Phone::call(port, "ABCDEFGHJKLMNPQR");
+            phone.send(hello);
+            let welcome = phone.receive().unwrap();
+            assert_eq!(next_status(), Status::Connected);
+            (phone, welcome.contains(r#""resumed":true"#))
+        };
+        let rest = |mut phone: Phone| {
+            phone.send(r#"{"type":"rest"}"#);
+            assert_eq!(phone.receive().as_deref(), Some(r#"{"type":"rest"}"#));
+            drop(phone);
+            assert_eq!(next_status(), Status::Resting);
+        };
+        // This PC doesn't know the phone yet, so it needs everything.
+        let (mut phone, resumed) = call(r#"{"type":"hello","device":"Test","state":"one"}"#);
+        assert!(!resumed);
+        phone.send(r#"{"type":"sync","keys":[],"state":"two"}"#);
+        rest(phone);
+        // What it says to a sleeping phone waits, and comes once.
+        server.send(serde_json::json!({ "type": "dismiss" }));
+        assert!(server.is_holding());
+        let (mut phone, resumed) = call(r#"{"type":"hello","device":"Test","state":"two"}"#);
+        assert!(resumed && !server.is_holding());
+        assert_eq!(phone.receive().as_deref(), Some(r#"{"type":"dismiss"}"#));
+        rest(phone);
+        let (mut phone, resumed) = call(r#"{"type":"hello","device":"Test","state":"two"}"#);
+        phone.send(r#"{"type":"ping"}"#);
+        assert!(resumed);
+        assert_eq!(phone.receive().as_deref(), Some(r#"{"type":"pong"}"#));
+        // A phone that starts over gets nothing old.
+        rest(phone);
+        server.send(serde_json::json!({ "type": "dismiss" }));
+        let (mut phone, resumed) = call(r#"{"type":"hello","device":"Test"}"#);
+        phone.send(r#"{"type":"ping"}"#);
+        assert!(!resumed);
+        assert_eq!(phone.receive().as_deref(), Some(r#"{"type":"pong"}"#));
+        // One that only disappears isn't resting.
+        drop(phone);
+        assert_eq!(next_status(), Status::Waiting);
     }
 
     #[test]

@@ -75,19 +75,11 @@
             </intent-filter>
         </service>
 
-        <!-- Only keeps the app running. It can't see the screen. -->
+        <!-- Looks once an hour whether Android still has the service above. -->
         <service
-            android:name=".StayConnectedService"
+            android:name=".HourlyCheck"
             android:exported="false"
-            android:label="@string/stay_connected"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/stay_connected" />
-        </service>
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Android's answer when the user adds or removes an add-on. See AddOns.kt. -->
         <receiver

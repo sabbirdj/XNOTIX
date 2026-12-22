@@ -47,6 +47,7 @@ impl Info {
     pub fn status_text(&self) -> String {
         match self.status {
             Status::Connected => format!("Connected to {}", self.device),
+            Status::Resting => format!("Paired with {}", self.device),
             Status::WrongCode => "Your phone used a different code".into(),
             Status::OldApp => "Update the app on your phone".into(),
             Status::PortInUse => "Close the other widget first".into(),
@@ -57,7 +58,7 @@ impl Info {
     /// What the widget says when there are no cards.
     fn notice(&self) -> (String, String) {
         match self.status {
-            Status::Connected => ("You're all caught up".into(), format!("New notifications on {} show here.", self.device)),
+            Status::Connected | Status::Resting => ("You're all caught up".into(), format!("New notifications on {} show here.", self.device)),
             Status::Waiting => (self.status_text(), "It connects by itself on the same network.".into()),
             Status::WrongCode => (self.status_text(), "Click here to pair it again.".into()),
             Status::OldApp => (self.status_text(), "Install XNOTIX there. It replaces Phone Notify.".into()),
@@ -441,7 +442,7 @@ impl Panel {
                 pane(menu, Hit::Menu);
                 canvas.icon('\u{E713}', 15.0, menu, color);
                 // Only when something is missing, so that it means something.
-                if info.status != Status::Connected {
+                if !matches!(info.status, Status::Connected | Status::Resting) {
                     let dot = if info.status == Status::Waiting { colors.text_secondary } else { colors.attention };
                     canvas.circle(menu.right() - 5.0, menu.y + 5.0, 4.5, fade(dot, bar));
                 }
@@ -664,7 +665,7 @@ mod tests {
 
     #[test]
     fn the_app_can_always_be_asked_for() {
-        let all = [Status::Waiting, Status::Connected, Status::WrongCode, Status::OldApp, Status::PortInUse];
+        let all = [Status::Waiting, Status::Connected, Status::Resting, Status::WrongCode, Status::OldApp, Status::PortInUse];
         for status in all {
             let mut asked = Step::GetApp;
             asked.hear(status);

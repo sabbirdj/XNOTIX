@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- No event types and no window content: it can't see anything. -->
-<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityFeedbackType="feedbackGeneric"
-    android:canRetrieveWindowContent="false"
-    android:description="@string/stay_connected_description"
-    android:settingsActivity="app.xnotix.MainActivity"
-    android:summary="@string/stay_connected_summary" />

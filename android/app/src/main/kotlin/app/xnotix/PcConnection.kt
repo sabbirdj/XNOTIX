@@ -46,6 +46,14 @@ class PcConnection private constructor(
     var pcName = ""
         private set
 
+    /** The PC knows that a phone can hang up and sleep. Older widgets think that it's gone then. */
+    var canRest = false
+        private set
+
+    /** The PC still has everything from the sync that `greet` asked about. */
+    var isResumed = false
+        private set
+
     @Synchronized
     fun send(message: JSONObject) {
         val nonce = randomBytes(12)
@@ -73,7 +81,7 @@ class PcConnection private constructor(
 
     override fun close() = socket.close()
 
-    private fun greet(test: Boolean) {
+    private fun greet(test: Boolean, state: String?) {
         val pcRandom = readLine().removePrefix("HI ")
         val phoneRandom = Base64.encodeToString(randomBytes(16), Base64.NO_WRAP)
         writeLine("HI $phoneRandom")
@@ -84,12 +92,15 @@ class PcConnection private constructor(
                 .put("type", "hello")
                 .put("device", "${Build.MANUFACTURER.replaceFirstChar(Char::uppercase)} ${Build.MODEL}")
                 .put("version", version)
-                .put("test", test),
+                .put("test", test)
+                .put("state", state),
         )
         // Only a PC with the same pairing code can answer this.
         val welcome = receive()
         if (welcome.optString("type") != "welcome") throw IOException("Unexpected answer")
         pcName = welcome.optString("name")
+        canRest = welcome.optBoolean("rests")
+        isResumed = welcome.optBoolean("resumed")
     }
 
     private fun cipher(mode: Int, nonce: ByteArray, sender: String, number: Long): Cipher =
@@ -137,8 +148,11 @@ class PcConnection private constructor(
             return cipher.doFinal(data, 12, data.size - 12)
         }
 
-        /** Connects and proves that both sides have the same code. Blocks, so call it off the main thread. */
-        fun open(context: Context, pairing: Pairing, test: Boolean = false): PcConnection {
+        /**
+         * Connects and proves that both sides have the same code. Blocks, so call it off the main thread. `state` is
+         * the last sync that the PC should still have, see `isResumed`.
+         */
+        fun open(context: Context, pairing: Pairing, test: Boolean = false, state: String? = null): PcConnection {
             val network = LocalNetwork.current(context) ?: throw NoWifiException()
             val socket = Socket()
             try {
@@ -147,7 +161,7 @@ class PcConnection private constructor(
                 socket.soTimeout = CONNECT_TIMEOUT_MS
                 socket.connect(InetSocketAddress(pairing.host, pairing.port), CONNECT_TIMEOUT_MS)
                 val connection = PcConnection(network, socket, keyOf(pairing.code), Updates.ownVersion(context))
-                connection.greet(test)
+                connection.greet(test, state)
                 socket.soTimeout = 0 // PcLink checks whether the PC is still there.
                 return connection
             } catch (e: IOException) {

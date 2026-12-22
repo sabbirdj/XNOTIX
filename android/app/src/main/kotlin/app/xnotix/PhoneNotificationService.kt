@@ -2,6 +2,10 @@ package app.xnotix
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -26,6 +30,7 @@ class PhoneNotificationService : NotificationListenerService() {
         current = this
         if (calls == null) calls = Calls(this) { link?.send(describe(it, currentRanking)) }
         if (link == null) link = PcLink(this)
+        HourlyCheck.plan(this)
     }
 
     override fun onListenerDisconnected() {
@@ -45,6 +50,14 @@ class PhoneNotificationService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         calls?.gone(sbn.key)
         if (sbn.packageName != packageName) link?.send(JSONObject().put("type", "removed").put("key", sbn.key))
+    }
+
+    val isRinging get() = calls?.areRinging == true
+
+    /** The PC cleared these. Not one that has something newer now, which the PC hasn't shown yet. */
+    fun clear(key: String, until: Long) {
+        val showing = runCatching { getActiveNotifications(arrayOf(key)) }.getOrNull()?.firstOrNull() ?: return
+        if (showing.postTime <= until) cancelNotification(key)
     }
 
     fun describeAllShowing(): List<JSONObject> {
@@ -210,6 +223,33 @@ class PhoneNotificationService : NotificationListenerService() {
         /** Connects again using the saved pairing. */
         fun reconnect() {
             current?.link?.reconnect()
+        }
+
+        /** Finds out whether the PC is there, because somebody wants to see it. */
+        fun look() {
+            current?.link?.look()
+        }
+    }
+}
+
+/** Some phones stop the service above to save battery and don't start it again, so this looks once an hour. */
+class HourlyCheck : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        PhoneNotificationService.ensureRunning(this)
+        Updates.checkDaily(this)
+        return false
+    }
+
+    override fun onStopJob(params: JobParameters) = false
+
+    companion object {
+        private const val ID = 1
+        private const val HOUR_MS = 60 * 60_000L
+
+        fun plan(context: Context) {
+            val jobs = context.getSystemService(JobScheduler::class.java)
+            if (jobs.getPendingJob(ID) != null) return
+            jobs.schedule(JobInfo.Builder(ID, ComponentName(context, HourlyCheck::class.java)).setPeriodic(HOUR_MS).build())
         }
     }
 }

@@ -66,8 +66,8 @@ pub enum Change {
     Alerted(Rc<Item>),
     /// A card that's gone, so its pop-up should go too.
     Removed(String),
-    /// The user cleared these, so the phone should too.
-    Cleared(Vec<String>),
+    /// The user cleared these, so the phone should too. With the time of each, because the phone may have newer ones.
+    Cleared(Vec<(String, i64)>),
     /// New, but not necessarily worth a pop-up.
     Arrived(Rc<Item>),
     /// A call begins to ring.
@@ -258,16 +258,18 @@ impl Store {
             .collect();
         finished.extend(leftover);
 
+        let mut cleared = vec![];
         for key in &finished {
             let Some(index) = self.phone.iter().position(|p| p.key == *key) else { continue };
             let message = self.phone.remove(index).message;
             let memory = self.cleared.entry(key.clone()).or_default();
             memory.dismissed_at = Some(message.time);
+            cleared.push((key.clone(), message.time));
             memory.read_up_to = message.messages.iter().flatten().map(|m| time_of(&message, m)).max().unwrap_or(0);
         }
         self.arrange();
-        if !finished.is_empty() {
-            self.changes.push(Change::Cleared(finished));
+        if !cleared.is_empty() {
+            self.changes.push(Change::Cleared(cleared));
         }
     }
 
@@ -328,7 +330,7 @@ impl Store {
             if let Some(dismissed_at) = memory.dismissed_at {
                 if message.time <= dismissed_at {
                     // The phone hasn't heard that this was cleared, so say it again.
-                    self.changes.push(Change::Cleared(vec![key]));
+                    self.changes.push(Change::Cleared(vec![(key, dismissed_at)]));
                     return;
                 }
                 memory.dismissed_at = None;
@@ -593,7 +595,7 @@ mod tests {
     }
 
     fn dismissed(store: &mut Store) -> Vec<String> {
-        store.take_changes().into_iter().flat_map(|c| if let Change::Cleared(keys) = c { keys } else { vec![] }).collect()
+        store.take_changes().into_iter().flat_map(|c| if let Change::Cleared(gone) = c { gone } else { vec![] }).map(|(key, _)| key).collect()
     }
 
     fn shape(store: &Store) -> Vec<usize> {
