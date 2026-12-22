@@ -15,7 +15,7 @@
 
 [Microsoft Store](https://apps.microsoft.com/detail/9P8T60KK5GSS) · [Download](https://github.com/sabbirdj/XNOTIX/releases/latest) · [Install](#install) · [How to use it](#how-to-use-it) · [Privacy](#privacy-and-security) · [Code signing](#code-signing-policy) · [Build it yourself](#build-it-yourself)
 
-<img src="docs/images/hero.png" alt="The phone app says it's connected. Next to it, the widget: new notifications pop up, then wait in one stack, and a click opens it.">
+<img src="docs/images/hero.png" alt="The phone app says it's ready. Next to it, the widget: new notifications pop up, then wait in one stack, and a click opens it.">
 
 </div>
 
@@ -48,7 +48,8 @@ XNOTIX has two parts: a small widget for Windows or [Linux](linux/README.md) and
 **In the background**
 
 - Uses about 28 MB of memory on Windows, and no processor time while nothing moves.
-- **Connects again by itself** after Wi-Fi was gone, the PC slept, or your router gave it another address.
+- **Lets your phone sleep.** The app connects only when there's something new, and hangs up again a few seconds later. It isn't in your phone's list of apps that are active in the background.
+- **Finds your PC again by itself** after Wi-Fi was gone, the PC slept, or your router gave it another address.
 - Delivers what you missed during a short gap.
 - **Updates itself with one click**, if you want that. It only installs versions with the project's own signature.
 
@@ -89,14 +90,13 @@ You need a PC with Windows 11 or Linux and a phone with Android 10 or newer, bot
 | Step | Why |
 |---|---|
 | **Read notifications** | Without it, the app has nothing to show on your PC. |
-| **Stay connected** | An accessibility service that does nothing else. Android doesn't stop an app while one is on. |
 | **Run while the phone sleeps** | Takes away the battery limit, so notifications arrive with the screen off. |
 | **Show one-time codes** | Only if you want it, and only on Android 15 and newer, which hide messages with codes from other apps. Android asks you to link the app with a device. It doesn't offer PCs there, so choose your own Wi-Fi. |
 | **Decline calls** | Only if the button **Decline** is missing on your PC while your phone rings, or doesn't work. Many phones don't need this. |
 | **Names from Truecaller** | Only if you use Truecaller and want it, see [below](#names-from-truecaller). The step only shows up when Truecaller is on the phone. |
 | **Look for updates** | Only if you want it. The app asks the project's website once a day whether there's a new version. |
 
-<img src="docs/images/phone-app.png" alt="The phone app: not paired yet, connected, and connected in dark mode.">
+<img src="docs/images/phone-app.png" alt="The phone app: not paired yet, ready, and ready in dark mode.">
 
 **Android says a setting is restricted?** This happens with apps that aren't from a store. Open the app's info, tap the three dots at the top, choose **Allow restricted settings**, and try again.
 
@@ -195,8 +195,7 @@ Notifications are private, so here is exactly what happens with them.
 - **The firewall rule is narrow:** one port, for this program, and only for devices in your own network.
 - **One-time codes stay hidden until you decide otherwise.** Android 15 and newer hide messages with codes from apps like this one. **Show one-time codes** in the phone app changes that, and turns it off again too. Then everyone who can see your PC's screen can also see the codes.
 - **It only looks for updates if you say yes.** Then both parts ask xeroxviper.tech once a day whether there's a newer version, and send nothing but the version you have. Before the widget opens a new version, it checks the project's signature and that the version is really newer. So even somebody who takes over the website can't give you another program.
-- **The accessibility service can't see anything.** It asks for no events and isn't allowed to read the screen, as [its settings](android/app/src/main/res/xml/stay_connected.xml) show. It's only there so that Android leaves the app running.
-- **Reading the screen needs the add-on for Truecaller, and you turning it on.** Without it, the app has no way to read the screen. With it, its own accessibility service reads Truecaller's window while a number rings that isn't in your contacts, and nothing else, as [its code](android/addons/truecaller/kotlin/app/xnotix/truecaller/CallerNameService.kt) shows. The name only goes to your PC, with the call.
+- **The app can't read your screen.** That needs the add-on for Truecaller, and you turning it on. With it, its accessibility service reads Truecaller's window while a number rings that isn't in your contacts, and nothing else, as [its code](android/addons/truecaller/kotlin/app/xnotix/truecaller/CallerNameService.kt) shows. The name only goes to your PC, with the call.
 
 The [privacy policy](PRIVACY.md) has the same in full, with everything that's saved and every permission.
 
@@ -224,8 +223,9 @@ For the widget on Linux, also look [on its own page](linux/README.md#something-d
 | The phone says **Looking for your PC** | Are both in the same network? A guest Wi-Fi often keeps devices apart. |
 | It still doesn't find the PC | Open the setup program again, so it can repair the firewall rule. |
 | **The code doesn't match** | Choose **Pair a phone** on the PC and scan the code again. |
-| It loses the connection when the phone sleeps | Turn on **Stay connected** and **Run while the phone sleeps** in the app, and check the phone's own battery settings. |
-| It stopped after **Force stop** | Android turns the accessibility service off then. Turn **Stay connected** on again. |
+| Notifications come late or not at all while the phone sleeps | Turn on **Run while the phone sleeps** in the app, and check the phone's own battery settings. |
+| The app always says **Connected**, and never **Ready** | XNOTIX on the PC is older than 1.2.12. Update it, and the phone can sleep. |
+| It stopped after **Force stop** | Open XNOTIX on the phone once. If you have the add-on for Truecaller, turn its service on again. |
 | No pop-ups | Is Do not disturb on? In a full-screen app, is **Show over full-screen apps and games** on, under **Pop-ups**? |
 | An update says **That didn't work** | Try again later, or download the newest version from the [release page](https://github.com/sabbirdj/XNOTIX/releases/latest). Your settings stay. |
 | A call has no **Decline** button, or it says **Try again** | Turn on **Decline calls** in the phone app. |
@@ -248,8 +248,8 @@ flowchart LR
   B <-->|"Your Wi-Fi, encrypted<br>port 45871"| C
 ```
 
-- The **phone app** gets every notification from Android and opens a connection to the PC. If the PC has a new address, it asks for it in the network. Only a PC with the same pairing code can give a valid answer.
-- The **widget** waits for the phone, groups what arrives, applies your rules and draws everything. When you clear something, it tells the phone.
+- The **phone app** sleeps until Android hands it a notification. Then it connects to the PC, sends what's new, waits five seconds for more and hangs up. While a call rings, it stays connected. If the PC has a new address, it asks for it in the network. Only a PC with the same pairing code can give a valid answer.
+- The **widget** waits for the phone, groups what arrives, applies your rules and draws everything. When you clear something, it wakes the phone and tells it.
 - The **add-on for Truecaller** is an extra piece of the phone app, an Android feature split. Its accessibility service reads the name in Truecaller's window while a number rings that isn't in your contacts, and the app sends it with the call.
 - The **setup program** for Windows is one file with both parts inside. It installs for your user only. An update is the same file: the widget gets it, checks its signature and starts it.
 

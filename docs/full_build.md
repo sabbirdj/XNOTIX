@@ -2,7 +2,7 @@
 
 How to build XNOTIX from nothing: an Apple-style notification widget for Windows, written in Rust, and the Android app that feeds it. This guide describes the **process** and every **detail** you need to end up with the same widget: sizes, colors, springs, texts, rules, the order to build things in, how to test each step and which mistakes to avoid.
 
-It describes **XNOTIX 1.2.11**: the widget, its setup program, the phone app (version code 23), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
+It describes **XNOTIX 1.2.12**: the widget, its setup program, the phone app (version code 24), its add-on for Truecaller, and the widget for Linux (Part 10). It contains no source code. You write that yourself, step by step. The finished one is in this repository, if you want to compare.
 
 ### How to use it
 
@@ -37,7 +37,7 @@ Part 8 lists the mistakes that cost the most time. Read it before you start, not
 |---|---|---|
 | Runs on | Windows 11 (meant for 10 too, not tested there). One exe, about 1.7 MB. A setup program installs it, but it also runs from any folder. | Android 10 or newer (API 29+), built for API 36 |
 | Language | Rust, with the Windows functions directly. No web view, no UI framework. | Kotlin, with plain Android views. No Gradle, no AndroidX, no Compose. |
-| Does | Waits for the phone, shows cards and pop-ups, has the control center | Reads notifications, finds the PC, keeps the connection open |
+| Does | Waits for the phone, shows cards and pop-ups, has the control center | Reads notifications, finds the PC, connects when there's something new |
 | Memory | About 27 to 29 MB, 0% processor when nothing moves | |
 
 They talk directly over the home network, encrypted with a pairing code. There is no account, and notifications never go over the internet. Both only contact a website to look for a newer version, once a day, and only if the user said yes to that.
@@ -54,7 +54,7 @@ These were chosen by the owner of the project. Keep them.
 - **The stack and the pop-ups have separate positions.** Nothing about the place or size of one changes the other.
 - **The position can be locked**, so that dragging a card can't move the widget by accident.
 - **No header bar.** Settings, clear all and "Show less" only show while the stack is open.
-- **The phone app stays connected through an accessibility service** and always connects again by itself.
+- **The phone sleeps until there's something new.** Android wakes the app for a notification, it connects, sends and sleeps again. No accessibility service, nothing that the phone lists as active in the background, and no notification that's always there.
 - **Nothing goes to the internet without a yes.** Looking for updates is a question, not a default, and an update is never installed by itself.
 - **It's meant to be shared with other people**, so nothing in it may depend on one PC or one phone.
 
@@ -100,6 +100,7 @@ These were chosen by the owner of the project. Keep them.
 
 **The connection**
 
+- Only exists while there's something to say. In between the phone sleeps, and the PC wakes it when something is cleared there.
 - Comes back by itself after the phone loses Wi-Fi, after the PC sleeps or restarts, after Android stops the app, and when the router gives the PC another address.
 - Notifications missed during a short gap still arrive, and still pop up if they're less than 10 minutes old.
 
@@ -172,6 +173,7 @@ This is the real history, and why each change happened:
 7. **The setup program**, so that others can install it without help.
 8. **Separate positions** for the stack and the pop-ups, because moving one always moved the other.
 9. **A name and a logo of its own.** Until then it was called Phone Notify, which says what it does but is used by many things. A name that nobody else uses can be found, and it's needed for a signature (3.23).
+10. **A phone that sleeps.** Until 1.2.11 the connection was open all the time, and an accessibility service kept the app alive for it. Now the app connects like a messaging app gets its messages: only when there's something new (5.5).
 
 When building again, **skip the C# step** and go straight to Rust.
 
@@ -197,6 +199,7 @@ Build the widget against a pretend phone first. It's much faster to test than a 
 
 | Widget | Change |
 |---|---|
+| 1.2.12 | The phone connects only when there's something new, and sleeps in between (4.3, 5.5). The app has no accessibility service any more and one step less (5.6). Clearing something on the PC wakes the phone. Mistakes 44 and 45. |
 | 1.2.11 | After an update from the control center on Windows, the phone connects again within seconds (3.24, mistake 43). The phone app only gets the new number. |
 | 1.2.10 | A new user first sees how to get the phone app, with a QR code to the website, and then the code for pairing (3.15). The phone app says so when somebody scans the first one in it. |
 | 1.2.9 | Removing XNOTIX asks whether to keep the settings, also on Linux, and a silent removal deletes them and never shows a question (3.21). The same exe also runs in a package for the Microsoft Store (3.25). The phone app only gets the new number. |
@@ -640,12 +643,13 @@ Part 4 says what goes over the network. How this side is built:
 - TCP keep-alive: first check after 120 seconds of silence, then every 30 seconds, 12 times. Patient on purpose, because a sleeping phone's Wi-Fi can take minutes to answer.
 - Send small messages at once (`TCP_NODELAY`).
 - A new pairing code closes the current connection at once.
+- **A phone that rests** (4.3) isn't gone. Note that it said `rest`, then answer. What the PC wants to say from then on is kept, at most 200 messages, and goes out when the phone is back with everything it had. If the phone starts over with a full `sync`, drop them: 3.10 says again what was cleared. With more than 200, drop them too and forget the `state`, so that the phone starts over.
 - Its own address is the one of the first network adapter that's up and has a router.
 - Events reach the main thread through a channel plus a window message.
 
-It has five states: waiting, connected, wrong code, old app, port in use. "Wrong code" and "old app" are only reported when no phone is connected, so a stranger on the network can't change what the widget says.
+It has six states: waiting, connected, resting, wrong code, old app, port in use. "Wrong code" and "old app" are only reported when no phone is connected or resting, so a stranger on the network can't change what the widget says.
 
-**Done when** these work in a test: the connection stays open while the phone is silent for longer than the greeting may take, a ping is answered, a caller that says nothing or has the wrong code is hung up on, a search gets the right answer, and nonsense gets none.
+**Done when** these work in a test: the connection stays open while the phone is silent for longer than the greeting may take, a ping is answered, a phone that rests gets what was kept for it exactly once and only if it kept its state, one that just disappears isn't taken for resting, a caller that says nothing or has the wrong code is hung up on, a search gets the right answer, and nonsense gets none.
 
 ## 3.10 What's on the phone
 
@@ -849,7 +853,7 @@ A layered window without a frame, 20 wider on each side than the cards for the s
 |---|---|
 | Show less | Left, 112 wide, arrow `E70E` in size 10, text 13 bold |
 | × | 40 wide, 8 before the gear, icon `E711` in size 11. Asked once, it grows to 64, and from 52 on it says "Clear". Only there if something can be cleared. |
-| Gear | Right, 40 wide, icon `E713` in size 15. It has a small dot (radius 4.5, 5 from the top and right) when the phone isn't connected: secondary color for waiting, attention color for a problem. |
+| Gear | Right, 40 wide, icon `E713` in size 15. It has a small dot (radius 4.5, 5 from the top and right) when the phone is neither connected nor resting: secondary color for waiting, attention color for a problem. |
 
 **Scrolling**
 
@@ -869,13 +873,13 @@ A layered window without a frame, 20 wider on each side than the cards for the s
 
 | State | Title | Text |
 |---|---|---|
-| Connected | You're all caught up | New notifications on {phone} show here. |
+| Connected, or resting | You're all caught up | New notifications on {phone} show here. |
 | Waiting | Waiting for your phone | It connects by itself on the same network. |
 | Wrong code | Your phone used a different code | Click here to pair it again. |
 | Old app | Update the app on your phone | Install XNOTIX there. It replaces Phone Notify. |
 | Port taken | Close the other widget first | Only one can listen to your phone. |
 
-The titles are also the status text in the control center and the tooltip next to the clock, except for "Connected to {phone}". {phone} is the user's own name for it, if there is one (3.6).
+The titles are also the status text in the control center and the tooltip next to the clock, except for "Connected to {phone}" and, while it rests, "Paired with {phone}". {phone} is the user's own name for it, if there is one (3.6).
 
 **The pairing card** shows until a phone has connected for the first time, and after "Pair a phone". It's one glass card, as wide as the others. A new user first sees how to get the phone app, and only then the code for pairing:
 
@@ -999,7 +1003,7 @@ Bold names below are headings. Everything else is a row, in this order.
 
 **Overview**
 
-- Status: the dot is in the good color when connected, secondary when waiting, attention for a problem. Note: "New notifications pop up on this PC.", "Quiet time is on, so nothing pops up." or "Pop-ups are turned off."
+- Status: the dot is in the good color when connected or resting, secondary when waiting, attention for a problem. Note: "New notifications pop up on this PC.", "Quiet time is on, so nothing pops up." or "Pop-ups are turned off."
 - Switches: Pop-ups. Do not disturb, with the note "Nothing pops up until you turn this off." Sound.
 - **Try it**: buttons "Show a test pop-up" and "Show three".
 - **Phone**: text field "Name" with the phone's name in it. Note: "Leave it empty for its own name, Google Pixel 9." It shows once a phone has connected, also while that phone is away. Each letter changes the status above at once, and the tooltip next to the clock when the settings are saved. If another phone connects meanwhile, the field takes over that phone's name. Below, buttons "Pair a phone" and "Show the widget", then the version: "XNOTIX 1.1.0, made in Rust." While there's a newer version, a link right below the status: "XNOTIX 1.2.4 is here", with the note "Click to see what's new."
@@ -1151,7 +1155,7 @@ A call has no menu, and clicking its card does nothing.
 | Timer | Time | For |
 |---|---|---|
 | Regular | 30 s | New address, calling the phone, reminders, the end of quiet time, whether a day has passed since the last look for updates |
-| Call the phone | 1.5 s after the start, 4 s after the PC wakes up | See 4.4 |
+| Call the phone | 1.5 s after the start, 4 s after the PC wakes up. Every second, up to 12 times, while something waits for a phone that rests. | See 4.4 |
 | Summaries | 700 ms | See 3.10 |
 | Pop-up countdown | 250 ms | |
 | "Clear" question | 4 s | Goes back to × |
@@ -1167,6 +1171,8 @@ A call has no menu, and clicking its card does nothing.
 **Tooltip of that icon**: "XNOTIX", and on the second line the status. When Explorer restarts (the message `TaskbarCreated`), add the icon again.
 
 **Keys in the widget**: Tab and Shift+Tab. Enter or Space. Delete clears the focused card. The menu key opens its menu. Arrows scroll by 80, Page Up and Down by 500, Home and End all the way. Esc first takes back a question, then closes the stack.
+
+**When the PC wakes up**, take a phone that rests for one that's waited for. It may have tried to connect while the PC slept.
 
 **When Windows changes** its theme, wallpaper, taskbar or screens: apply all settings again. When the PC shuts down: save.
 
@@ -1546,12 +1552,13 @@ All are JSON with a `type`. Both sides ignore types and fields they don't know, 
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `hello` | `device`, `version`, `test` | `device` is the phone's name, such as "Google Pixel 9". `version` is the app's version. Apps before 1.2.4 don't send it. With `test` the phone only checks the pairing and leaves. |
-| `sync` | `keys` | Everything that's on the phone now. The widget removes the rest. Sent first after every connection. |
-| `icon` | `pkg`, `png` | An app's icon, 96 × 96, PNG as base64, once per connection, before its first notification |
+| `hello` | `device`, `version`, `test`, `state` | `device` is the phone's name, such as "Google Pixel 9". `version` is the app's version. Apps before 1.2.4 don't send it. With `test` the phone only checks the pairing and leaves. `state` is the name of the last `sync`, if the phone said goodbye after it and only has to send what's new. |
+| `sync` | `keys`, `state` | Everything that's on the phone now. The widget removes the rest. Sent first, unless the PC says `resumed`. `state` is a new random name for it, 12 bytes as base64. |
+| `icon` | `pkg`, `png` | An app's icon, 96 × 96, PNG as base64, once after each `sync`, before its first notification |
 | `posted` | see below | A new or changed notification |
 | `removed` | `key` | It's gone from the phone |
 | `ping` | | The PC answers `pong` |
+| `rest` | | The phone has nothing more to say and wants to sleep. The PC answers `rest`, then the phone hangs up. |
 
 **`posted`**
 
@@ -1576,10 +1583,13 @@ All are JSON with a `type`. Both sides ignore types and fields they don't know, 
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `welcome` | `name` | The PC's name, for the phone's screen |
+| `welcome` | `name`, `rests`, `resumed` | `name` is the PC's name, for the phone's screen. `rests` says that this widget knows phones that rest. `resumed` says that it still has everything up to the `state` from `hello`. |
 | `pong` | | |
-| `dismiss` | `keys` | The user cleared these, so clear them on the phone |
+| `dismiss` | `keys`, `times` | The user cleared these, so clear them on the phone. `times` has the `time` of each. If the phone has something newer under a key, it stays. |
 | `call` | `key`, `action` | `decline` or `silence` the call with this notification, if it still rings |
+| `rest` | | Everything has arrived, so the phone can hang up |
+
+**Older versions.** Both sides leave out what the other doesn't know. A widget before 1.2.12 doesn't say `rests`, so the phone stays connected to it all the time. An app before 1.2.12 never says `rest`, so the widget treats it as before.
 
 ## 4.4 Finding each other
 
@@ -1588,6 +1598,7 @@ Single UDP packets on the same port, all plain text.
 - **The phone searches** when the saved address doesn't answer. It sends `xnotix-v3 FIND <random>` to everyone on the network, up to 3 times, 0.6 seconds apart. The random part is 16 bytes as base64.
 - **The PC answers** `xnotix-v3 HERE <the same random text> <sealed port>`. The phone takes the sender's address, connects there and saves it.
 - **The PC also calls the phone by itself**, with the word `knock` in place of the random text. It does this 1.5 seconds after it starts, 4 seconds after waking up, and every 30 seconds while it waits, at the address where the phone was last. A sleeping phone then connects at once.
+- **A phone that rests is left alone** until the PC has something to say. Then the PC knocks at once and again every second. After 12 times it takes the phone for gone, says that it's waiting, and keeps the message for when the phone is back.
 - The port is sealed with the pairing key and the label `xnotix-v3:here:<random text or knock>`. So another device can't pretend to be the PC.
 - The PC ignores every packet that isn't a proper question.
 
@@ -1631,8 +1642,8 @@ One Kotlin file for each job. Build them in this order:
 | 5.2 | `PhoneNotificationService`, `ChatMessage` | Reads notifications |
 | 5.3 | `LocalNetwork` | Finds the Wi-Fi network |
 | 5.4 | `PcConnection`, `PcFinder`, `Pairing` | The phone's side of Part 4 |
-| 5.5 | `PcLink` | Stays connected |
-| 5.6 | `StayConnectedService` | The accessibility service |
+| 5.5 | `PcLink` | Connects when there's something new, and lets the phone sleep |
+| 5.6 | `HourlyCheck`, next to the notification service | Gets that service back |
 | 5.7 | `MainActivity`, `Ui`, `LinkStatus` | The page |
 | 5.8 | `ScanActivity` | The scanner |
 | 5.11 | `Updates` | Looking for new versions, and installing them |
@@ -1645,7 +1656,7 @@ One Kotlin file for each job. Build them in this order:
 |---|---|
 | Package, name | `app.xnotix`, "XNOTIX" |
 | Android versions | API 29 to 36 |
-| Version | Name 1.2.11, code 23. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
+| Version | Name 1.2.12, code 24. **Raise the code for every version you hand out.** The add-on gets the same two (5.13). |
 | Permissions | Internet, network state, wake lock, ask for no battery limit (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), camera, and for updates `REQUEST_INSTALL_PACKAGES` and `POST_NOTIFICATIONS` (5.11), for calls `ANSWER_PHONE_CALLS` and `VIBRATE` (5.12). None is needed for one-time codes (5.7). |
 | Camera and autofocus | Not required, because the code can be typed |
 | Phone calls | `android.hardware.telephony`, not required, because tablets can use the app too |
@@ -1657,7 +1668,7 @@ One Kotlin file for each job. Build them in this order:
 | Receiver for updates | Only for the app itself and the system. Listens for `MY_PACKAGE_REPLACED`. |
 | Receiver for add-ons | Only for the app itself. Gets Android's answers about adding and removing an add-on (5.13). |
 | Notification service | Needs `BIND_NOTIFICATION_LISTENER_SERVICE`, so only Android can use it |
-| Accessibility service | Needs `BIND_ACCESSIBILITY_SERVICE`. Named "XNOTIX: stay connected". |
+| Hourly check | Needs `BIND_JOB_SERVICE`, so only Android can use it (5.6) |
 
 **Theme**: Android's own light and dark theme, without a title bar. The bars at the top and bottom are see-through, with dark symbols in light mode.
 
@@ -1682,7 +1693,6 @@ One Kotlin file for each job. Build them in this order:
 | PC | A screen 18 × 11 with corners 1.5, from (3, 5). A stand 3.5 high below its middle, and a foot 7 wide. |
 | Bell | A dome 11 wide from (12, 4), straight sides down to 13.5, then out to a line 14.4 wide at 16.3. Below it a short arc for the clapper, 4 wide at 19.5. |
 | Check | (5.5, 12.5) to (9.7, 16.7) to (18.5, 7.5) |
-| Link | Two open links of a chain, leaning to the top right, hooked into each other in the middle. Their round ends have a radius of 4. |
 | Key | A ring of radius 4 around (8, 15.5). From its top right a line from (11, 12.5) to (19.5, 4), with two short teeth to the bottom right. |
 | Battery | A box 15 × 8 with corners 2, from (3, 8). A line 2 high at 21, for its tip. Three lines 1 high inside, at 6.5, 10 and 13.5. |
 | Call | The outline of a telephone receiver, leaning from the top left to the bottom right, from (4.5, 4.5) to (19.5, 19.5) |
@@ -1729,41 +1739,41 @@ The phone's side of Part 4.
 
 **Done when** the app connects to the widget, a wrong code says so, and it finds the PC by itself after you type a wrong address with the right code.
 
-## 5.5 Staying connected
+## 5.5 Connecting only when there's something new
 
-This is the most important part of the app. **Normal timers stand still while a phone sleeps**, so a connection that only uses them dies without anyone noticing.
+This is the most important part of the app. **The phone sleeps most of the time, and the app with it.** Android wakes the app for every notification by itself, so nothing has to run or stay connected in between.
 
 | | |
 |---|---|
-| Check while awake | A `ping` after 60 quiet seconds. No answer within 10 seconds: connect again. |
-| Check while asleep | An alarm every 5 minutes (`setExactAndAllowWhileIdle`, or `setAndAllowWhileIdle` without permission) |
-| Retry, screen on | After 1, 2, 4, 8 and then every 15 seconds |
-| Retry, screen off | After 1, 2, 4, 8, 16, 32, 64 and then every 120 seconds |
-| Retry, asleep | Alarms after 1, 1, 1, 2, 2, 5, 5, 5, 10, 10, 10 and then every 15 minutes |
-| Also checks | When the screen turns on, the phone is unlocked, Wi-Fi comes back, or the PC calls |
-| Wake lock | 15 seconds per action, so the phone doesn't fall asleep halfway |
+| It connects when | a notification comes, changes or goes, the PC knocks (4.4), Wi-Fi comes back, Android starts the notification service, or somebody opens the app's page. If the last try failed, also when the screen turns on or the phone is unlocked. |
+| It hangs up | after 5 quiet seconds, because messages often come in twos and threes. Not while a call rings (5.12), because the PC may still want to decline it. |
+| The goodbye | It says `rest` and waits up to 10 seconds for the same answer. Then the PC has everything. |
+| The next time | Only what's new goes out, if the goodbye worked and the PC still knows the `state`. Otherwise `sync` and everything that's showing, oldest first. |
+| Nobody there | Three more tries, after 1, 2 and 4 seconds, then it sleeps. Without Wi-Fi it sleeps at once. The moments from the first row wake it again. |
+| Wake lock | 15 seconds per action, so the phone doesn't fall asleep halfway. 0.1 seconds once there's nothing left to do. |
 
 - One thread connects, sends and waits. A second one reads. Notifications wait in a queue between them.
+- **Nothing may get lost at the edges.** What comes during the goodbye stays in the queue, and the next connection starts at once. Adding to the queue and ending the connection need the same lock.
+- After any end without a goodbye, forget the `state`. Then everything goes out again.
+- **Missed notifications**: those posted after the PC was last heard, and less than 10 minutes ago, are sent as news (`initial` is false), so they still pop up. Save that time at every goodbye: Android may end the app while it rests, and start it for the next notification.
 - If the Wi-Fi it uses goes away, it closes the connection at once instead of waiting.
 - If the saved address fails, it searches the network (4.4) and saves what it finds. But not if the user has paired with another PC in the meantime.
-- Every connection starts with `sync` and everything that's showing, oldest first. So nothing has to be stored while the PC is away.
-- **Missed notifications**: those posted after the PC was last heard, and less than 10 minutes ago, are sent as news (`initial` is false), so they still pop up.
-- Use the clock that keeps counting during sleep (`elapsedRealtime`) for all of this.
+- `dismiss` compares the time of what's showing now with the one in the message, and leaves anything newer.
 
-**Done when** all rows of the table in 7.3 work, above all the ones with a sleeping phone.
+**With an older widget**, which doesn't say `rests`, the connection stays open. **Normal timers stand still while a phone sleeps**, so a connection that only uses them dies without anyone noticing. While awake, send a `ping` after 60 quiet seconds, and connect again without an answer within 10. While asleep, do the same with an alarm every 5 minutes (`setExactAndAllowWhileIdle`, or `setAndAllowWhileIdle` without permission). Use the clock that keeps counting during sleep (`elapsedRealtime`).
 
-## 5.6 The accessibility service
+**Done when** all rows of the table in 7.3 work, above all the ones with a sleeping phone, and the phone's own list of apps that are active in the background doesn't have XNOTIX in it.
 
-It does nothing. Android doesn't stop an app whose accessibility service is on, and starts it again at once if it dies.
+## 5.6 Getting the notification service back
 
-- It asks for no events and has `canRetrieveWindowContent` set to false, so it can't read the screen. **Keep it that way, and keep the description honest.**
-- When it starts and whenever the screen turns on, it makes sure the notification service is running.
-- Its summary is "Keeps the connection to your PC open".
-- Its description is: "Android doesn't stop an app while its accessibility service is on, so your notifications keep reaching your PC." and, as a second paragraph, "XNOTIX does nothing else with this. It can't read your screen, see what you type or tap for you."
+Some phones stop the notification service to save battery and don't start it again. While the app runs, it asks for it back by itself (5.2). For the case that the whole app was ended, a job for Android's `JobScheduler` looks once an hour whether the service is there, and asks with `requestRebind` if not. That takes a moment and shows nowhere. The daily look for updates (5.11) uses it too.
 
-Google Play has strict rules for accessibility services, so this app is meant to be installed directly.
+**Two things that this app must not do again:**
 
-The add-on for Truecaller brings a second service, which may read windows (5.13). Keep the two apart: this one never reads anything, also when the add-on is in.
+- **An accessibility service only to stay alive.** Up to 1.2.11 there was one, because Android doesn't stop an app that has one. It did nothing else, but Android warns that such a service can control the phone, and newer versions of Android limit them more and more.
+- **A foreground service.** It was tried right after that and kept the connection just as well. But the phone then lists the app as active in the background all the time, with a button to stop it, and shows a notification that never goes. For something that has nothing to do most of the time, that's wrong.
+
+Only the add-on for Truecaller has an accessibility service, which may read windows (5.13). It isn't there to keep the app alive.
 
 ## 5.7 The page
 
@@ -1772,10 +1782,10 @@ One scrolling page, at most 560 dp wide, with 16 dp at the sides. Everything is 
 **From top to bottom**
 
 1. "XNOTIX", 32 sp bold, 20 from the top.
-2. **The status card**, 16 below, with 20 free inside at the sides, 6 at the top and 22 at the bottom. A 76 dp colored disc with a white icon, 19 inside, in a space 136 high. A title of 22 sp bold and 4 below it a line of 15 sp, both centered. 16 below that "Try now", while it's paired but not connected. It tries at once and says "Trying…" for 3 seconds.
+2. **The status card**, 16 below, with 20 free inside at the sides, 6 at the top and 22 at the bottom. A 76 dp colored disc with a white icon, 19 inside, in a space 136 high. A title of 22 sp bold and 4 below it a line of 15 sp, both centered. 16 below that "Try now", while it's paired but neither connected nor resting. It tries at once and says "Trying…" for 3 seconds.
 3. **The new version**, 12 below, only while there is one (5.11). Its name in 18 sp bold, a line of 14 sp in the secondary color, what's new in 14 sp 12 below, where longer lines continue under the text and not under the dot, and 16 below that the button "Update". While it loads, a progress bar takes the button's place.
-4. **Setup**, 26 below. Four rows, and up to three more depending on the phone, at least 70 high, 16 free inside at the sides and 12 at the top and bottom, with a 32 dp badge (corners 9, icon 6 inside), a title of 16 sp, a note of 13 sp, and on the right "Turn on" or a green check mark of 24. The texts start 14 after the badge. Between the rows are lines that start at 62.
-5. A note about restricted settings, until the first two steps are done: "Does Android say that a setting is restricted? Open the app's info, tap the three dots at the top and choose Allow restricted settings. Then try again." With the text button "Open app info".
+4. **Setup**, 26 below. Three rows, and up to three more depending on the phone, at least 70 high, 16 free inside at the sides and 12 at the top and bottom, with a 32 dp badge (corners 9, icon 6 inside), a title of 16 sp, a note of 13 sp, and on the right "Turn on" or a green check mark of 24. The texts start 14 after the badge. Between the rows are lines that start at 62.
+5. A note about restricted settings, until the first step is done: "Does Android say that a setting is restricted? Open the app's info, tap the three dots at the top and choose Allow restricted settings. Then try again." With the text button "Open app info".
 6. **Your PC**, 26 below. A blue badge with the PC icon, its name and address, "Scan QR code" (or "Pair with another PC" once it's paired), and "Enter the code by hand", which folds out two fields. The scan button is the main one only until it's paired, and again if the code doesn't match.
 7. The version, 22 below, centered in 13 sp, and the text button "Check for updates" (5.11).
 
@@ -1795,12 +1805,13 @@ One scrolling page, at most 560 dp wide, with 16 dp at the sides. Everything is 
 |---|---|---|---|
 | Not paired | PC, blue | Pair with your PC | Scan the QR code that your PC shows. |
 | No access | bell, orange | One step left | Turn on Read notifications below. |
+| Resting | check, green | Ready | New notifications show on {PC}. |
 | Connected | check, green | Connected | Your notifications show on {PC}. |
 | No Wi-Fi | Wi-Fi off, orange | Not on Wi-Fi | Your phone connects by itself when Wi-Fi is back. |
 | Wrong code | warning, orange | The code doesn't match | Scan the QR code on your PC again. |
 | Otherwise | search, blue | Looking for your PC | Connects by itself when the PC is on and on the same network. |
 
-The first state that fits counts, from top to bottom. Colors: blue `0xFF0A6ED1`, green `0xFF23813C`, orange `0xFFC85A00`. The title is in the good color when connected.
+The first state that fits counts, from top to bottom. Colors: blue `0xFF0A6ED1`, green `0xFF23813C`, orange `0xFFC85A00`. The title is in the good color when connected or resting. Opening the page connects once, so "Connected" shows for 5 seconds and then "Ready". That also shows at once if the PC isn't there.
 
 While it's looking, two rings spread from the disc: to 1.75 times its size, from 35% to invisible, 2.2 seconds each, the second 1.1 seconds later. Not if animations are off on the phone. Other changes on the page take 220 ms.
 
@@ -1809,7 +1820,6 @@ While it's looking, two rings spread from the disc: to 1.75 times its size, from
 | Step | Badge | Note when off, then on | Opens |
 |---|---|---|---|
 | Read notifications | bell, `0xFFD0342C` | Needed to show them on your PC, then New notifications go to your PC | Notification access |
-| Stay connected | link, `0xFF5856D6` | An accessibility service keeps the app running, then Android leaves the connection alone | Our own explanation first, then Accessibility |
 | Run while the phone sleeps | battery, `0xFF23813C` | Android may pause the app when the screen is off, then No battery limit | Android's question about battery limits |
 | Show one-time codes | key, `0xFF0E7C86` | Android hides messages with codes from this app, then Messages with codes show on your PC | Our own explanation first, then Android's question |
 | Decline calls | receiver, `0xFFC85A00` | Some phones need this before your PC can decline, then Your PC can decline a call that's ringing | Our own explanation first, then Android's question |
@@ -1817,13 +1827,7 @@ While it's looking, two rings spread from the disc: to 1.75 times its size, from
 
 A few phones leave out single settings pages. Then open Settings itself.
 
-**Our own explanation** comes first, because Android's warning is the same for every accessibility service and sounds alarming. Title "Stay connected", buttons "Continue" and "Not now", and this text:
-
-> Android doesn't stop an app while its accessibility service is on. XNOTIX uses it only for that.
->
-> Android will warn that the service can control your phone. This one can't read your screen, see what you type or tap for you.
->
-> On the next screen, open "XNOTIX: stay connected" and turn it on. Samsung phones list it under Installed apps.
+**Our own explanation** comes first wherever Android's own question sounds alarming or doesn't say what it's for.
 
 **One-time codes** need a step of their own. Since Android 15, a message with a code reaches apps that read notifications only as "Sensitive notification content hidden". Android makes an exception for apps that the user has linked with a companion device, such as a watch.
 
@@ -1949,7 +1953,7 @@ The answers are "Yes, once a day" and "Not now". After the yes, Android 13 and n
 
 Android tells about its question and the result through a receiver that only the app itself and the system can reach. The result of a success reaches nobody, because the old app is gone by then. So the new one listens for `MY_PACKAGE_REPLACED`.
 
-The access to notifications, the accessibility service, the battery limit and the pairing all stay. The phone connects again within a second or two.
+The access to notifications, the battery limit and the pairing all stay. The phone connects again within a second or two.
 
 **What it says when something goes wrong**: the first two texts from 3.24, and
 
@@ -2009,16 +2013,16 @@ Look first whether the call still rings. If it was answered a moment ago, "decli
 
 ## 5.13 Names from Truecaller
 
-**Why an add-on.** Truecaller shows the name it found for an unknown number in a window of its own, over the call. It doesn't put that name into a notification and doesn't share it with other apps. Reading it needs an accessibility service that may read windows, and the app promises that its own service can't (5.6). So reading lives in an add-on, which only exists on phones whose user asked for it.
+**Why an add-on.** Truecaller shows the name it found for an unknown number in a window of its own, over the call. It doesn't put that name into a notification and doesn't share it with other apps. Reading it needs an accessibility service that may read windows, and the app promises that it can't read the screen. So reading lives in an add-on, which only exists on phones whose user asked for it.
 
-The add-on is an Android **feature split**: an extra piece of the same app, with the same id, signature and version, which Android installs into the app. There's no second app, no second icon, and it runs in the app's own process. Its manifest says the package `app.xnotix`, the split name `truecaller`, that it's a feature split, and has one service:
+The add-on is an Android **feature split**: an extra piece of the same app, with the same id, signature and version, which Android installs into the app. There's no second app, no second icon, and it runs in the app's own process. Google Play has strict rules for accessibility services, so app and add-on are meant to be installed directly. Its manifest says the package `app.xnotix`, the split name `truecaller`, that it's a feature split, and has one service:
 
 | Setting | Value |
 |---|---|
 | Name | "XNOTIX: names from Truecaller" |
 | Permission | `BIND_ACCESSIBILITY_SERVICE`, not exported |
 | Events | None. It isn't told what happens on the screen and looks by itself, only when the app asks. |
-| May read windows | Yes. The only service of the app that may. |
+| May read windows | Yes |
 | Apps | Only `com.truecaller` |
 | Summary | Shows on your PC who an unknown caller is |
 | Description | "When a number calls that isn't in your contacts, XNOTIX reads the name from Truecaller's window and shows it on your PC." Then "It only looks while such a call rings, and only reads Truecaller's window. It can't see what you type and doesn't tap for you." and "This add-on isn't made by Truecaller." |
@@ -2102,7 +2106,7 @@ To update, click **Install it** on the Updates page of the control center, or st
 4. If Android says a setting is **restricted** (Android 13 and newer, for apps that aren't from a store): open the app's info, tap the three dots at the top, choose **Allow restricted settings**, and try again.
 5. On Samsung, Xiaomi, Oppo and similar phones, also allow it to run in the background in their own battery settings.
 
-After **Force stop**, Android turns the accessibility service off. It has to be turned on again by hand.
+After **Force stop**, Android 17 starts the notification service again by itself within seconds. If nothing arrives on an older version, open the app once. The add-on for Truecaller has to be turned on again by hand, because Android turns its accessibility service off.
 
 ---
 
@@ -2205,16 +2209,23 @@ Measured on a virtual Android 17 phone (API 37). The times are what to aim for.
 
 | Test | Result |
 |---|---|
-| Widget starts | connected after 1 to 3 s |
-| A notification arrives | 0.5 s or less |
-| Wi-Fi off | noticed after 3 to 4 s |
-| Wi-Fi back | connected after about 2 s |
-| Widget off for a minute, then on | 5 s |
+| Widget starts | connected after 1 to 3 s, also when the phone sleeps |
+| A notification arrives while the phone rests | on the PC after 0.3 to 1.3 s, also in deep sleep |
+| Nothing new for 5 s | the connection ends. No connection, no wake lock and no foreground service are left. |
+| Three notifications within 3 s | one connection |
+| 12 minutes of deep sleep with 2 notifications | connected twice, about 700 bytes each |
+| Cleared on the PC while the phone sleeps | gone on the phone after 1 to 1.3 s |
+| Cleared on the PC, but the phone has something newer there | the newer one stays |
+| Cleared on the PC while the phone is away | gone on the phone 6 s after its Wi-Fi is back |
+| A call rings for 14 s | the connection stays, Decline works, and it ends 5 s after the call |
+| PC off, and a notification comes | four tries, then the phone sleeps. When the PC is back and knocks, it arrives after 3 s and pops up. |
 | Posted while Wi-Fi was off | arrives 6 s after Wi-Fi is back, and pops up |
-| Android stops the app | running again at once, next notification after 0.5 s |
-| Phone in deep sleep | stays connected, notification after 0.5 s |
-| Widget restarts while the phone sleeps | 2 to 7 s |
+| Android ends the app while it rests, then a notification comes | on the PC after 1.7 s, and pops up |
+| Phone restarts | connected 15 to 18 s after Android answers again, without opening the app |
+| Update from a version with the accessibility service | connected after 1.4 s, and that service is gone |
+| Android's own Stop button for background apps | nothing to press, the app isn't in that list |
 | PC has a new address | found and connected after 2.5 s |
+| An older widget, or an older app | stays connected all the time, as before |
 
 **One-time codes on Android 15 and newer.** Use a real text message, which a virtual phone can receive with `adb emu sms send`. A test notification made with `adb` isn't hidden, so it proves nothing.
 
@@ -2348,7 +2359,7 @@ Each of these really happened while building it, or was found while testing.
 
 13. **Normal timers stop while the phone sleeps.** This was the likely reason for the lost connections. Only alarms keep going.
 14. **Doze and battery limits** delay alarms. Ask for "Run while the phone sleeps".
-15. **Phones stop the notification service** and don't start it again. Ask for it back with `requestRebind` whenever the screen turns on.
+15. **Phones stop the notification service** and don't start it again. Ask for it back with `requestRebind` when it goes, and once an hour (5.6).
 16. **`sbn.groupKey` changes** when Android regroups notifications. Use the app's own group.
 17. **A VPN or mobile data takes the connection.** Bind the socket to the Wi-Fi network.
 18. **Real one-time codes never arrived** on Android 15 and newer, although test notifications with codes did. Android hides them from apps that aren't linked with a device (5.7).
@@ -2403,6 +2414,11 @@ Each of these really happened while building it, or was found while testing.
 41. **One digit too many in the port closed the phone app.** Java doesn't accept a port above 65535. Take the usual one then.
 42. **Some tabs of the control center seemed stuck** until the mouse moved. When a text field disappears, Windows asks to paint only that spot. The widget drew the whole new page, but only that spot reached the screen. If a page is new, ask for all of it (`InvalidateRect`) before `BeginPaint`. Tests outside the screen can't find this, because nothing gets painted there.
 43. **After an update from the control center, the phone took minutes to connect again.** Rust's `Command` hands on everything that may be inherited, and copies of a connection (`try_clone`) may be. So the setup program got the old widget's connection, and handed it on to the new widget. It stayed open after the old one had ended, so the phone believed that all was well. The port for searches stayed taken too, so the new widget couldn't call the phone. `Get-NetTCPConnection` shows such a connection with the number of a process that doesn't exist any more. Test an update with a phone connected, not only with an empty widget.
+
+**The phone that sleeps**
+
+44. **A foreground service was too much.** It kept the connection well and passed every test. But the first thing its user saw was the phone's list of active apps, with XNOTIX in it for as long as the phone was on. Ask what the phone will say about the app, not only whether it works.
+45. **Clearing could have hit a newer message.** A "clear" that waits for a sleeping phone may arrive when the chat already has a new message under the same key. So it says the time of what was cleared.
 
 ---
 

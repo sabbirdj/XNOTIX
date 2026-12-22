@@ -2,13 +2,13 @@
 
 XNOTIX shows the notifications of your Android phone on your own PC with Windows or Linux. Your notifications never go through a server. There's no account, there are no ads and no statistics about you.
 
-This applies to both parts, the widget for Windows or Linux and the app for Android, from version 1.2.9. Last changed on 18 December 2026.
+This applies to both parts, the widget for Windows or Linux and the app for Android, from version 1.2.12. Last changed on 22 December 2026.
 
 ## In short
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. You request it by pairing your phone with your PC. From then on, the phone sends its notifications to that PC, encrypted, inside your own network.
 
-Both parts can also look for new versions on the project's website, but only if you say yes to that. See [Updates](#updates). The phone app can read the screen only with the optional [add-on for Truecaller](#the-add-on-for-truecaller), and only Truecaller's window.
+Both parts can also look for new versions on the project's website, but only if you say yes to that. See [Updates](#updates). The phone app has no accessibility service of its own, and can read the screen only with the optional [add-on for Truecaller](#the-add-on-for-truecaller), and only Truecaller's window.
 
 ## What goes from your phone to your PC
 
@@ -23,6 +23,7 @@ The PC sends back which notifications you cleared there, whether you pressed **D
 ## How it's sent
 
 - Only over your own network, directly between the two. Your notifications never go to the internet.
+- Only when there's something new. The phone connects to your PC, sends it and hangs up a few seconds later. If you clear something on the PC while the phone sleeps, the PC sends it a small signal, so that it connects. That signal holds no personal data, and only a PC with the same pairing code can make it.
 - Encrypted with AES-256-GCM. The key comes from the pairing code, which your PC makes and your phone scans.
 - If the PC has a new address, the phone asks for it in your network. That question holds no personal data, and only a PC with the same pairing code can give a valid answer.
 
@@ -58,7 +59,7 @@ The add-on isn't made by Truecaller. What Truecaller itself does with your calls
 | PC, in memory only | Your notifications, and a history of the last 200 | Until you quit the widget. You can turn the history off. |
 | PC, `%APPDATA%\XNOTIX\settings.json` | Your settings, the names of the apps that have sent notifications, the phone's name, its last address, whether it looks for updates and when it last did, and the pairing code, encrypted for your Windows account. If the file gets damaged, a copy of it stays next to it as `settings.damaged`. | Until you delete it. Removing XNOTIX asks whether to keep it. Removing it with `--silent` deletes it, unless you add `--keep-settings`. |
 | Linux, `~/.config/XNOTIX/settings.json` | The same. Only your user may open this file, but the pairing code in it isn't encrypted, because Linux has nothing for that on every desktop. | Until you delete it. `xnotix --uninstall` asks whether to keep it. Removing the `.deb` leaves it there. |
-| Phone, in the app's private storage | The address of your PC, the pairing code, whether the app looks for updates and when it last did, and what's new in the next version. During a call that you silenced: that the ringtone has to come back afterwards. | Until you remove the app. It isn't part of Android's backups. |
+| Phone, in the app's private storage | The address of your PC, the pairing code, whether the app looks for updates and when it last did, when your PC last answered, and what's new in the next version. During a call that you silenced: that the ringtone has to come back afterwards. | Until you remove the app. It isn't part of Android's backups. |
 
 Notifications are never written to a file. If you copy one, it's on the clipboard like any other text. To draw the glass, the widget reads your desktop wallpaper, and that stays in memory too.
 
@@ -69,9 +70,8 @@ Notifications are never written to a file. If you copy one, it's on the clipboar
 | Read notifications | To send them to your PC. It's the purpose of the app. |
 | Network | To reach your PC, and to look for updates if you want that. |
 | Camera | Only to scan the pairing code. The picture is never saved or sent. You can type the code instead. |
-| Accessibility service **Stay connected** | So that Android leaves the app running. It asks for no events and isn't allowed to read the screen. |
 | Accessibility service **XNOTIX: names from Truecaller** | Only with the add-on, and only if you turn it on. To read the caller's name in Truecaller's window, as [above](#the-add-on-for-truecaller). |
-| No battery limit, keep awake | So that notifications arrive while the phone sleeps. |
+| No battery limit, keep awake | So that notifications arrive while the phone sleeps. It's awake only for the seconds that sending takes. |
 | Install apps | Only for new versions of XNOTIX itself and its add-on. Android asks you for this permission before the first update, and again before each one is installed. |
 | Show notifications | Only to say that there's a new version, or that it's in. Asked after you turn on **Look for updates**. |
 | Make and manage phone calls | Optional, for the step **Decline calls**. Only to decline a call that's ringing, when you press **Decline** on your PC. The app never calls anyone and can't hear your calls. |
